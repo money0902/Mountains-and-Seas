@@ -1,0 +1,628 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEngine;
+
+namespace Shanhai
+{
+    [Serializable]
+    public class SlotData
+    {
+        public string id;
+        public int count;
+    }
+
+    [Serializable]
+    public class FarmTileData
+    {
+        public int x;
+        public int y;
+        public bool tilled;
+        public bool watered;
+        public string seedId;
+        public int stage;      // 0 空 / 1 幼苗 / 2 成株 / 3 成熟
+    }
+
+    [Serializable]
+    public class GameStateData
+    {
+        public int saveVersion;
+        public bool hasSeenIntro;
+        public bool isRegistered;
+        public bool hasCompletedPrologue;
+        public string nickname = "拾遗";
+        public int gender;
+        public int skin;
+        public int hairStyle;
+        public int hairColor;
+        public int outfitColor;
+
+        // ---------- v2（v1.1 扩展）----------
+        public int coins = 500;
+        public int energy = 100;
+        public int maxEnergy = 100;
+        public int backpackSlots = 24;
+        public int selectedSlot;
+        public int axeTier;
+        public int pickTier;
+        public int restCount;
+        public SlotData[] slots;
+        public string[] flags;
+        public string[] curioStock;
+
+        // ---------- v3（v0.2 扩展）----------
+        public int day = 1;
+        public FarmTileData[] farmTiles = new FarmTileData[0];
+        public SlotData[] chestSlots = new SlotData[0];
+        public int[] affinity = new int[0];
+        public int[] lastTalkDay = new int[0];
+
+        // ---------- v4（v0.3 扩展：异兽录名战绩）----------
+        public int battleWins;
+        public int battleLosses;
+        public int battleFled;
+
+        // ---------- v5（v0.4 扩展：气血 / 特品增益 / 送礼）----------
+        public int hp = 100;
+        public int maxHp = 100;
+        public string[] pendingBuffs = new string[0];
+        public int[] lastGiftDay = new int[0];
+        public int[] giftWeek = new int[0];
+        public int[] giftWeekCount = new int[0];
+    }
+
+    /// <summary>
+    /// 全局状态。所有关键状态都是 public 字段，可直接在 Inspector 里勾选/修改。
+    /// 默认每次 Play 会读取本地存档（进过一次游戏后，下次就不用再登记）；
+    /// 在 Inspector 里改动任意状态字段时会自动切换为以 Inspector 为准，方便打钩直接跳过某一步。
+    /// v1.1 起存档升级为 v2：铜钱、体力、背包（40 格）、工具等级、休息次数、回流柜商品等都记在这里。
+    /// 本地存档：Application.persistentDataPath/shanhai_save.json
+    /// </summary>
+    public class GameStateManager : MonoBehaviour
+    {
+        /// <summary>全局唯一实例。Main 场景里挂在「Game State」物体上，切换地图时跨场景保留。</summary>
+        public static GameStateManager Instance { get; private set; }
+
+        public const int SlotCapacity = 40;
+
+        // 分组标题由 Assets/Editor/GameStateManagerEditor.cs 绘制（带中文标签和下拉选择）
+        [Tooltip("勾选后：启动时忽略本地存档，直接以本组件 Inspector 里的状态为准。在下面改动任意字段会自动勾上。")]
+        public bool useInspectorState = false;
+        [Tooltip("未勾选 useInspectorState 时，启动是否读取本地存档。")]
+        public bool loadSaveOnStart = true;
+
+        [Tooltip("是否看过开场动画")]
+        public bool hasSeenIntro = false;
+        [Tooltip("是否已完成名帖登记。勾选 = 已登录，下次启动直接跳过登记页")]
+        public bool isRegistered = false;
+        [Tooltip("是否已看完序章剧情。勾选 = 直接进入村庄")]
+        public bool hasCompletedPrologue = false;
+
+        public string nickname = "拾遗";
+        [Tooltip("0 = 男，1 = 女")]
+        public int gender = 0;
+        [Tooltip("0-2")]
+        public int skin = 0;
+        [Tooltip("0-3：短发 / 波波头 / 马尾 / 长发")]
+        public int hairStyle = 0;
+        [Tooltip("0-7")]
+        public int hairColor = 0;
+        [Tooltip("0-7")]
+        public int outfitColor = 0;
+
+        // ---------- v2：数值与背包 ----------
+        [Header("v2 数值（铜钱 / 体力 / 背包 / 工具）")]
+        public int saveVersion = 5;
+        public int coins = 500;
+        public int energy = 100;
+        public int maxEnergy = 100;
+        public int backpackSlots = 24;
+        public int selectedSlot = 0;
+        [Tooltip("斧的等级：0 木 / 1 铜 / 2 铁 / 3 玉")]
+        public int axeTier = 0;
+        [Tooltip("镐的等级：0 木 / 1 铜 / 2 铁 / 3 玉")]
+        public int pickTier = 0;
+        public int restCount = 0;
+        public SlotData[] slots = new SlotData[SlotCapacity];
+        public string[] flags = new string[0];
+        [Tooltip("博古斋回流柜当前在售的 3 件书内流出物（物品编号）")]
+        public string[] curioStock = new string[0];
+
+        // ---------- v3：天数 / 农田 / 木箱 / 好感 ----------
+        [Header("v3 天数 / 农田 / 木箱 / 好感")]
+        public int day = 1;
+        [Tooltip("已开垦的农田地块")]
+        public FarmTileData[] farmTiles = new FarmTileData[0];
+        [Tooltip("木箱箱笼内的 16 格物品")]
+        public SlotData[] chestSlots = new SlotData[0];
+        [Tooltip("15 位村民的好感点数（0–250，每 25 点 1 心）")]
+        public int[] affinity = new int[15];
+        [Tooltip("15 位村民最后一次聊天的天数")]
+        public int[] lastTalkDay = new int[15];
+
+        // ---------- v4：战绩 ----------
+        [Header("v4 异兽战绩")]
+        public int battleWins = 0;
+        public int battleLosses = 0;
+        public int battleFled = 0;
+
+        // ---------- v5：气血 / 特品增益 / 送礼 ----------
+        [Header("v5 气血 / 特品增益 / 送礼")]
+        [Tooltip("气血（战斗血条，与体力分开；归庐休息、食用食物或祝余草回复）")]
+        public int hp = 100;
+        public int maxHp = 100;
+        [Tooltip("已食用、将在下一场战斗生效的经文特品增益（atk / hitup / ypei / buhuo）")]
+        public string[] pendingBuffs = new string[0];
+        [Tooltip("15 位村民最后一次收礼的天数")]
+        public int[] lastGiftDay = new int[15];
+        [Tooltip("15 位村民本周（每 7 天一刷新）收礼所在周序号")]
+        public int[] giftWeek = new int[15];
+        [Tooltip("15 位村民本周已收礼份数（每周上限 2 份）")]
+        public int[] giftWeekCount = new int[15];
+
+        public event Action Changed;
+
+        public string SavePath => Path.Combine(Application.persistentDataPath, "shanhai_save.json");
+
+        void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                // 已有跨场景保留的状态实例（例如从地图返回主界面时场景里自带的那个），销毁重复的
+                Destroy(this);
+                return;
+            }
+            Instance = this;
+            transform.SetParent(null);
+            DontDestroyOnLoad(gameObject);
+            if (!useInspectorState && loadSaveOnStart) Load();
+            EnsureDefaults();
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        /// <summary>取得全局状态；若当前是直接从某个地图场景开始 Play，则自动创建一个默认状态的实例。</summary>
+        public static GameStateManager EnsureInstance()
+        {
+            if (Instance != null) return Instance;
+            var go = new GameObject("Game State");
+            return go.AddComponent<GameStateManager>();
+        }
+
+        void OnValidate()
+        {
+            gender = Mathf.Clamp(gender, 0, 1);
+            skin = Mathf.Clamp(skin, 0, 2);
+            hairStyle = Mathf.Clamp(hairStyle, 0, 3);
+            hairColor = Mathf.Clamp(hairColor, 0, 7);
+            outfitColor = Mathf.Clamp(outfitColor, 0, 7);
+            if (string.IsNullOrWhiteSpace(nickname)) nickname = "拾遗";
+        }
+
+        /// <summary>补齐存档数组与初始物品（旧档迁移 / 新档初始化都走这里）。</summary>
+        public void EnsureDefaults()
+        {
+            if (maxEnergy <= 0) maxEnergy = 100;
+            if (maxHp <= 0) maxHp = 100;
+            if (backpackSlots != 24 && backpackSlots != 32 && backpackSlots != 40) backpackSlots = 24;
+            bool fresh = saveVersion < 2;
+            if (slots == null || slots.Length != SlotCapacity)
+            {
+                var arr = new SlotData[SlotCapacity];
+                if (slots != null)
+                    for (int i = 0; i < slots.Length && i < SlotCapacity; i++) arr[i] = slots[i];
+                slots = arr;
+                fresh = true;
+            }
+            for (int i = 0; i < SlotCapacity; i++)
+            {
+                if (slots[i] == null) slots[i] = new SlotData { id = "", count = 0 };
+                if (slots[i].count <= 0) { slots[i].id = ""; slots[i].count = 0; }
+            }
+            if (flags == null) flags = new string[0];
+            if (curioStock == null) curioStock = new string[0];
+            int prevVersion = saveVersion;
+            if (fresh)
+            {
+                // 1.0 旧档 / 新档迁移：初始携带 木斧、木镐、木镰刀、麦饼×2、归庐钥匙，500 文、体力 100、24 格
+                coins = 500;
+                energy = maxEnergy;
+                hp = maxHp;
+                pendingBuffs = new string[0];
+                backpackSlots = 24;
+                selectedSlot = 0;
+                axeTier = 0;
+                pickTier = 0;
+                restCount = 0;
+                if (string.IsNullOrEmpty(slots[0].id))
+                {
+                    slots[0] = new SlotData { id = "TOOL_AXE", count = 1 };
+                    slots[1] = new SlotData { id = "TOOL_HOE", count = 1 };
+                    slots[2] = new SlotData { id = "TOOL_PICK", count = 1 };
+                    slots[3] = new SlotData { id = "TOOL_SCYTHE", count = 1 };
+                    slots[4] = new SlotData { id = "TOOL_CAN", count = 1 };
+                    slots[5] = new SlotData { id = "CONS_BREAD", count = 2 };
+                    slots[6] = new SlotData { id = "QST_HOME_KEY", count = 1 };
+                }
+                saveVersion = 3;
+            }
+            // v3 数组补齐
+            if (chestSlots == null || chestSlots.Length != 16)
+            {
+                var cs = new SlotData[16];
+                if (chestSlots != null) for (int i = 0; i < chestSlots.Length && i < 16; i++) cs[i] = chestSlots[i];
+                chestSlots = cs;
+            }
+            for (int i = 0; i < 16; i++)
+            {
+                if (chestSlots[i] == null) chestSlots[i] = new SlotData { id = "", count = 0 };
+                if (chestSlots[i].count <= 0) { chestSlots[i].id = ""; chestSlots[i].count = 0; }
+            }
+            if (affinity == null || affinity.Length != 15)
+            {
+                var af = new int[15];
+                if (affinity != null) for (int i = 0; i < affinity.Length && i < 15; i++) af[i] = affinity[i];
+                affinity = af;
+            }
+            if (lastTalkDay == null || lastTalkDay.Length != 15)
+            {
+                var lt = new int[15];
+                if (lastTalkDay != null) for (int i = 0; i < lastTalkDay.Length && i < 15; i++) lt[i] = lastTalkDay[i];
+                lastTalkDay = lt;
+            }
+            if (lastGiftDay == null || lastGiftDay.Length != 15)
+            {
+                var g = new int[15];
+                if (lastGiftDay != null) for (int i = 0; i < lastGiftDay.Length && i < 15; i++) g[i] = lastGiftDay[i];
+                lastGiftDay = g;
+            }
+            if (giftWeek == null || giftWeek.Length != 15)
+            {
+                var g = new int[15];
+                if (giftWeek != null) for (int i = 0; i < giftWeek.Length && i < 15; i++) g[i] = giftWeek[i];
+                giftWeek = g;
+            }
+            if (giftWeekCount == null || giftWeekCount.Length != 15)
+            {
+                var g = new int[15];
+                if (giftWeekCount != null) for (int i = 0; i < giftWeekCount.Length && i < 15; i++) g[i] = giftWeekCount[i];
+                giftWeekCount = g;
+            }
+            for (int i = 0; i < 15; i++) affinity[i] = Mathf.Clamp(affinity[i], 0, 250);
+            if (farmTiles == null) farmTiles = new FarmTileData[0];
+            if (day < 1) day = 1;
+            // v2 → v3：补发锄头与水壶（放进快捷栏空位）
+            if (prevVersion >= 2 && prevVersion < 3)
+            {
+                EnsureStarterTool("TOOL_HOE");
+                EnsureStarterTool("TOOL_CAN");
+            }
+            // 五件工具统一排在行囊最前（快捷栏 1–5），避免旧档补发的锄头 / 水壶落到快捷栏之外
+            if (!ToolsInHotbar()) ArrangeToolsToFront();
+            // 背包里已有的物品记入图鉴
+            for (int i = 0; i < SlotCapacity; i++)
+            {
+                var s = slots[i];
+                if (s != null && !string.IsNullOrEmpty(s.id) && s.count > 0)
+                {
+                    string flag = "col_" + s.id;
+                    bool has = false;
+                    for (int k = 0; k < flags.Length; k++) if (flags[k] == flag) { has = true; break; }
+                    if (!has)
+                    {
+                        var nf = new string[flags.Length + 1];
+                        flags.CopyTo(nf, 0);
+                        nf[flags.Length] = flag;
+                        flags = nf;
+                    }
+                }
+            }
+            // v5：气血 / 特品增益 / 送礼（旧档自动迁移；取消基础卡、兽卡、卡组与道具卡，改为异兽助战）
+            if (prevVersion < 5)
+            {
+                hp = maxHp;
+                pendingBuffs = new string[0];
+                for (int i = 0; i < 15; i++) { lastGiftDay[i] = 0; giftWeek[i] = 0; giftWeekCount[i] = 0; }
+                // 已过序章却一只异兽都没有的旧档：补送初始异兽狌狌（直接读 flags，避免重入 EnsureDefaults）
+                if (hasCompletedPrologue)
+                {
+                    bool anyBeast = false;
+                    for (int k = 0; k < flags.Length; k++)
+                        if (flags[k] != null && flags[k].StartsWith("beast_")) { anyBeast = true; break; }
+                    if (!anyBeast)
+                    {
+                        var nf = new string[flags.Length + 1];
+                        flags.CopyTo(nf, 0);
+                        nf[flags.Length] = "beast_shixing";
+                        flags = nf;
+                    }
+                }
+                if (prevVersion >= 1)
+                    Debug.Log("[山海经录] 存档 v" + prevVersion + " → v5 已迁移：气血 " + hp + "/" + maxHp + "，取消卡组与道具卡，改为异兽助战。");
+            }
+            // 特品增益去重与校验
+            var pb = new List<string>();
+            if (pendingBuffs != null)
+                foreach (var id in pendingBuffs)
+                    if (BeastService.IsPendingBuff(id) && !pb.Contains(id)) pb.Add(id);
+            pendingBuffs = pb.ToArray();
+            if (battleWins < 0) battleWins = 0;
+            if (battleLosses < 0) battleLosses = 0;
+            if (battleFled < 0) battleFled = 0;
+            saveVersion = 5;
+            energy = Mathf.Clamp(energy, 0, maxEnergy);
+            hp = Mathf.Clamp(hp, 1, maxHp);
+            selectedSlot = Mathf.Clamp(selectedSlot, 0, 7);
+            axeTier = Mathf.Clamp(axeTier, 0, 3);
+            pickTier = Mathf.Clamp(pickTier, 0, 3);
+            coins = Mathf.Max(0, coins);
+        }
+
+        /// <summary>五件基础工具的固定次序（与快捷栏 1–5 对应）。</summary>
+        static readonly string[] StarterToolOrder = { "TOOL_AXE", "TOOL_HOE", "TOOL_PICK", "TOOL_SCYTHE", "TOOL_CAN" };
+
+        static bool IsStarterTool(string id)
+        {
+            for (int i = 0; i < StarterToolOrder.Length; i++) if (StarterToolOrder[i] == id) return true;
+            return false;
+        }
+
+        /// <summary>已有的基础工具是否都落在快捷栏（前 8 格）内。</summary>
+        bool ToolsInHotbar()
+        {
+            if (slots == null) return true;
+            for (int i = InventoryManager.HotbarSize; i < SlotCapacity; i++)
+            {
+                var s = slots[i];
+                if (s != null && s.count > 0 && IsStarterTool(s.id)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>把五件工具按固定次序挪到行囊最前，其余物品保持原有先后顺序。</summary>
+        void ArrangeToolsToFront()
+        {
+            if (slots == null) return;
+            var tools = new List<SlotData>();
+            var others = new List<SlotData>();
+            for (int i = 0; i < SlotCapacity; i++)
+            {
+                var s = slots[i];
+                if (s == null || string.IsNullOrEmpty(s.id) || s.count <= 0) continue;
+                if (IsStarterTool(s.id)) { if (!tools.Exists(t => t.id == s.id)) tools.Add(s); }
+                else others.Add(s);
+            }
+            tools.Sort((a, b) => Array.IndexOf(StarterToolOrder, a.id).CompareTo(Array.IndexOf(StarterToolOrder, b.id)));
+            int w = 0;
+            for (int i = 0; i < tools.Count && w < SlotCapacity; i++) slots[w++] = tools[i];
+            for (int i = 0; i < others.Count && w < SlotCapacity; i++) slots[w++] = others[i];
+            for (; w < SlotCapacity; w++) slots[w] = new SlotData { id = "", count = 0 };
+        }
+
+        /// <summary>把一件初始工具放进行囊（已有则不重复给）。</summary>
+        public void EnsureStarterTool(string id)
+        {
+            if (slots == null) return;
+            for (int i = 0; i < SlotCapacity; i++)
+                if (slots[i] != null && slots[i].id == id && slots[i].count > 0) return;
+            for (int i = 0; i < InventoryManager.HotbarSize && i < SlotCapacity; i++)
+            {
+                if (slots[i] == null) slots[i] = new SlotData { id = "", count = 0 };
+                if (string.IsNullOrEmpty(slots[i].id) || slots[i].count <= 0)
+                {
+                    slots[i].id = id; slots[i].count = 1; return;
+                }
+            }
+            for (int i = InventoryManager.HotbarSize; i < SlotCapacity; i++)
+            {
+                if (slots[i] == null) slots[i] = new SlotData { id = "", count = 0 };
+                if (string.IsNullOrEmpty(slots[i].id) || slots[i].count <= 0)
+                {
+                    slots[i].id = id; slots[i].count = 1; return;
+                }
+            }
+        }
+
+        public void Load()
+        {
+            try
+            {
+                if (!File.Exists(SavePath)) return;
+                var json = File.ReadAllText(SavePath);
+                var data = JsonUtility.FromJson<GameStateData>(json);
+                if (data == null) return;
+                Apply(data);
+                Debug.Log("[山海经录] 已读取存档: " + SavePath);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[山海经录] 读取存档失败: " + e.Message);
+            }
+        }
+
+        public void Save()
+        {
+            try
+            {
+                File.WriteAllText(SavePath, JsonUtility.ToJson(ToData(), true));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[山海经录] 保存失败: " + e.Message);
+            }
+            Changed?.Invoke();
+        }
+
+        public GameStateData ToData()
+        {
+            var d = new GameStateData
+            {
+                saveVersion = 5,
+                hasSeenIntro = hasSeenIntro,
+                isRegistered = isRegistered,
+                hasCompletedPrologue = hasCompletedPrologue,
+                nickname = string.IsNullOrWhiteSpace(nickname) ? "拾遗" : nickname.Trim(),
+                gender = Mathf.Clamp(gender, 0, 1),
+                skin = Mathf.Clamp(skin, 0, 2),
+                hairStyle = Mathf.Clamp(hairStyle, 0, 3),
+                hairColor = Mathf.Clamp(hairColor, 0, 7),
+                outfitColor = Mathf.Clamp(outfitColor, 0, 7),
+                coins = coins,
+                energy = energy,
+                maxEnergy = maxEnergy,
+                backpackSlots = backpackSlots,
+                selectedSlot = selectedSlot,
+                axeTier = axeTier,
+                pickTier = pickTier,
+                restCount = restCount,
+                slots = new SlotData[SlotCapacity],
+                flags = flags ?? new string[0],
+                curioStock = curioStock ?? new string[0],
+                day = day,
+                farmTiles = farmTiles ?? new FarmTileData[0],
+                chestSlots = new SlotData[16],
+                affinity = affinity ?? new int[15],
+                lastTalkDay = lastTalkDay ?? new int[15],
+                battleWins = battleWins,
+                battleLosses = battleLosses,
+                battleFled = battleFled,
+                hp = hp,
+                maxHp = maxHp,
+                pendingBuffs = pendingBuffs ?? new string[0],
+                lastGiftDay = lastGiftDay ?? new int[15],
+                giftWeek = giftWeek ?? new int[15],
+                giftWeekCount = giftWeekCount ?? new int[15]
+            };
+            for (int i = 0; i < 16; i++)
+            {
+                var cs = chestSlots != null && i < chestSlots.Length ? chestSlots[i] : null;
+                d.chestSlots[i] = new SlotData { id = cs != null ? cs.id : "", count = cs != null ? cs.count : 0 };
+            }
+            for (int i = 0; i < SlotCapacity; i++)
+            {
+                var s = slots != null && i < slots.Length ? slots[i] : null;
+                d.slots[i] = new SlotData { id = s != null ? s.id : "", count = s != null ? s.count : 0 };
+            }
+            return d;
+        }
+
+        public void Apply(GameStateData data)
+        {
+            if (data == null) return;
+            hasSeenIntro = data.hasSeenIntro;
+            isRegistered = data.isRegistered;
+            hasCompletedPrologue = data.hasCompletedPrologue;
+            nickname = string.IsNullOrWhiteSpace(data.nickname) ? "拾遗" : data.nickname.Trim();
+            gender = Mathf.Clamp(data.gender, 0, 1);
+            skin = Mathf.Clamp(data.skin, 0, 2);
+            hairStyle = Mathf.Clamp(data.hairStyle, 0, 3);
+            hairColor = Mathf.Clamp(data.hairColor, 0, 7);
+            outfitColor = Mathf.Clamp(data.outfitColor, 0, 7);
+            saveVersion = data.saveVersion;
+            coins = data.coins;
+            energy = data.energy;
+            maxEnergy = data.maxEnergy > 0 ? data.maxEnergy : 100;
+            backpackSlots = data.backpackSlots;
+            selectedSlot = data.selectedSlot;
+            axeTier = data.axeTier;
+            pickTier = data.pickTier;
+            restCount = data.restCount;
+            slots = data.slots;
+            flags = data.flags ?? new string[0];
+            curioStock = data.curioStock ?? new string[0];
+            day = data.day;
+            farmTiles = data.farmTiles ?? new FarmTileData[0];
+            chestSlots = data.chestSlots ?? new SlotData[0];
+            affinity = data.affinity ?? new int[0];
+            lastTalkDay = data.lastTalkDay ?? new int[0];
+            battleWins = data.battleWins;
+            battleLosses = data.battleLosses;
+            battleFled = data.battleFled;
+            hp = data.hp;
+            maxHp = data.maxHp;
+            pendingBuffs = data.pendingBuffs ?? new string[0];
+            lastGiftDay = data.lastGiftDay ?? new int[0];
+            giftWeek = data.giftWeek ?? new int[0];
+            giftWeekCount = data.giftWeekCount ?? new int[0];
+            EnsureDefaults();
+            InventoryManager.RaiseChanged();
+            Changed?.Invoke();
+        }
+
+        [ContextMenu("删除存档并重置状态")]
+        public void ResetProgress()
+        {
+            try
+            {
+                if (File.Exists(SavePath)) File.Delete(SavePath);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[山海经录] 删除存档失败: " + e.Message);
+            }
+            hasSeenIntro = false;
+            isRegistered = false;
+            hasCompletedPrologue = false;
+            nickname = "拾遗";
+            gender = 0;
+            skin = 0;
+            hairStyle = 0;
+            hairColor = 0;
+            outfitColor = 0;
+            saveVersion = 0;
+            coins = 0;
+            energy = 0;
+            maxEnergy = 100;
+            backpackSlots = 24;
+            selectedSlot = 0;
+            axeTier = 0;
+            pickTier = 0;
+            restCount = 0;
+            slots = new SlotData[SlotCapacity];
+            flags = new string[0];
+            curioStock = new string[0];
+            day = 1;
+            farmTiles = new FarmTileData[0];
+            chestSlots = new SlotData[0];
+            affinity = new int[0];
+            lastTalkDay = new int[0];
+            battleWins = 0;
+            battleLosses = 0;
+            battleFled = 0;
+            hp = 0;
+            maxHp = 100;
+            pendingBuffs = new string[0];
+            lastGiftDay = new int[0];
+            giftWeek = new int[0];
+            giftWeekCount = new int[0];
+            EnsureDefaults();
+            InventoryManager.RaiseChanged();
+            Changed?.Invoke();
+            Debug.Log("[山海经录] 存档已删除，状态已重置。");
+        }
+
+        [ContextMenu("立即保存")]
+        public void SaveMenu() => Save();
+
+        [ContextMenu("发放一套初始物品")]
+        public void GrantStarterKitMenu()
+        {
+            EnsureDefaults();
+            if (string.IsNullOrEmpty(slots[0].id))
+            {
+                slots[0] = new SlotData { id = "TOOL_AXE", count = 1 };
+                slots[1] = new SlotData { id = "TOOL_HOE", count = 1 };
+                slots[2] = new SlotData { id = "TOOL_PICK", count = 1 };
+                slots[3] = new SlotData { id = "TOOL_SCYTHE", count = 1 };
+                slots[4] = new SlotData { id = "TOOL_CAN", count = 1 };
+                slots[5] = new SlotData { id = "CONS_BREAD", count = 2 };
+                slots[6] = new SlotData { id = "QST_HOME_KEY", count = 1 };
+            }
+            coins = 500;
+            InventoryManager.RaiseChanged();
+        }
+    }
+}

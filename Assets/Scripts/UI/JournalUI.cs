@@ -1,0 +1,1048 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Shanhai
+{
+    /// <summary>
+    /// 星露谷式手札：顶部标签栏（个人 / 背包 / 地图 / 物品收藏 / 山海经 / 好感 / 制作 / 章节，共 8 页）。
+    /// 背包由 InventoryUI 承载，其余六页在这里；两处共用同一排标签。
+    /// </summary>
+    public class JournalUI : MonoBehaviour
+    {
+        public const int TabProfile = 0, TabMap = 1, TabBook = 2, TabBeasts = 3, TabVillagers = 4, TabCraft = 5, TabChapters = 6;
+        public const int TabCount = 7;
+
+        public static readonly string[] TabNames = { "个 人", "背 包", "地 图", "物品收藏", "山海经", "好 感", "制 作", "章 节" };
+
+        public class TabRefs
+        {
+            public RectTransform root;
+            public Button[] buttons = new Button[8];
+            public Text[] labels = new Text[8];
+        }
+
+        class AreaInfo
+        {
+            public string id, name, ground, desc;
+            public float halfW, halfH;
+            public string[] pois;   // 名称, x, y, 名称, x, y ...
+        }
+
+        static readonly AreaInfo[] Areas =
+        {
+            new AreaInfo { id = "village", name = "招摇村", ground = "village_ground", halfW = 48f, halfH = 28f,
+                desc = "南山经开篇的第一座村子。广场、麦田、药田与东边的林缘采伐点都在这里；西北高台上是归墟古井。",
+                pois = new[] { "归墟古井", "-33", "20", "麦田", "-38", "-2", "药田", "26", "8", "林缘", "30", "-20", "广场", "0", "0" } },
+            new AreaInfo { id = "forest", name = "青丘林", ground = "forest_ground", halfW = 44f, halfH = 28f,
+                desc = "青丘山下的密林。中央石圈遗迹、东北古树空地、西北清池、东南迷谷林、南溪石滩与西南狐祠。",
+                pois = new[] { "石圈遗迹", "0", "0.9", "古树空地", "20", "14.6", "清池", "-24", "18.2", "迷谷林", "22", "-14", "南溪石滩", "0", "-20", "狐祠", "-26", "-12" } },
+            new AreaInfo { id = "farm", name = "青禾农场", ground = "farm_ground", halfW = 48f, halfH = 30f,
+                desc = "归庐与待垦农田。北坡林地、西南竹塘、南侧乡道通往临川市；归庐书桌可翻回招摇村。",
+                pois = new[] { "归庐", "-34", "19", "待垦农田", "16", "1", "竹塘", "-41.8", "-17", "北坡林地", "0", "24", "公交站", "10", "-25" } },
+            new AreaInfo { id = "city", name = "临川市", ground = "city_ground", halfW = 56f, halfH = 32f,
+                desc = "东门老街与街心广场。六家店铺分列主街南北：杂货、回春堂、博古斋、铁匠铺、食肆、木工坊。",
+                pois = new[] { "牌坊", "-52", "0", "东门老街", "0", "0", "街心广场", "20", "1", "食肆", "12", "-10", "博古斋", "30", "6", "铁匠铺", "-16", "-10" } },
+            new AreaInfo { id = "lili", name = "丽麂水泽", ground = "lili_ground", halfW = 36f, halfH = 26f,
+                desc = "《南山经》：丽麂之水出焉，西流注于海，其中多育沛。水泽处处育沛，赤鱬游于清波，旋龟栖于泽畔。",
+                pois = new[] { "丽麂之水", "-6", "24", "育泽", "6", "19", "玄龟泽", "46", "12", "西泽", "-28", "-14" } },
+            new AreaInfo { id = "tangting", name = "堂庭山道", ground = "tangting_ground", halfW = 36f, halfH = 26f,
+                desc = "《南山经》：堂庭之山，多棪木，多白猿，多水玉，多黄金。山道蜿蜒，白猿栖于林，鹿蜀鸣于谷。",
+                pois = new[] { "堂庭山", "2", "14", "猿栖谷", "10", "6", "棪木坡", "-18", "6", "玉矿点", "30", "6" } },
+        };
+
+        MapController map;
+        Font font;
+        RectTransform root;
+        RectTransform panel;
+        readonly GameObject[] pages = new GameObject[TabCount];
+        TabRefs tabs;
+        int currentTab = TabProfile;
+        Text headerInfo;
+
+        // ---------- 个人页
+        readonly Image[] previewLayers = new Image[3];
+        Text profName, profSub;
+        readonly List<Text> profValues = new List<Text>();
+
+        // ---------- 地图页
+        Image mapImage;
+        RectTransform mapImageRt;
+        Text mapAreaName, mapAreaInfo;
+        Button[] areaButtons;
+        Text[] areaLabels;
+        string viewingArea = "village";
+
+        // ---------- 山海经页
+        const int BookCols = 8, BookRows = 5, BookPageSize = BookCols * BookRows;
+        class BookCell { public RectTransform rt; public Image bg; public Image icon; public Text mark; public Text label; }
+        readonly BookCell[] bookCells = new BookCell[BookPageSize];
+        readonly List<ItemDef> bookList = new List<ItemDef>();
+        int bookFilter = 0, bookPage = 0, bookSelected = -1;
+        Text bookCount, bookPageText, bookName, bookCat, bookDesc, bookMeta, bookSource;
+        Image bookIcon;
+        Button[] filterButtons;
+        Text[] filterLabels;
+
+        // ---------- 山海经页（异兽与经文特品）
+        class BeastCell { public Image bg; public Image icon; public Text mark; public Text label; }
+        readonly BeastCell[] beastCells = new BeastCell[BeastService.Total];
+        int selectedBeast = 0;
+        bool specialSelected;
+        int selectedSpecial = 0;
+        readonly Text[] specialLabels = new Text[BeastService.SpecialtyIds.Length];
+        Image beastPortrait;
+        Text beastName, beastMountain, beastQuote, beastLoc, beastStatus, beastDrops, beastProgress;
+
+        // ---------- 好感页
+        class VillagerCard { public Image bg; public Text name; }
+        readonly VillagerCard[] villagerCards = new VillagerCard[15];
+        readonly Image[] vHearts = new Image[10];
+        int selectedVillager = 0;
+        Image vAvatar;
+        Text vName, vIdentity, vAff, vStatus, vPersona, vGift;
+
+        // ---------- 制作页
+        class RecipeRow { public Image bg; public Image icon; public Text name; public Text note; }
+        readonly RecipeRow[] recipeRows = new RecipeRow[CraftingService.Recipes.Length];
+        int selectedRecipe = 0;
+        Image craftIcon;
+        Text craftName, craftNote, craftMats, craftStatus;
+        Button craftBtn;
+
+        // ---------- 章节页
+        // （静态内容 + 回看按钮）
+
+        public bool IsOpen => root != null && root.gameObject.activeSelf;
+        public int CurrentTab => currentTab;
+
+        // ============================================================ 公共标签栏
+        public static TabRefs BuildTabs(Transform panel, Font font, int activeSlot, Action<int> onClick)
+        {
+            var refs = new TabRefs();
+            refs.root = UIFactory.Rect(panel, "Tabs", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 4f), new Vector2(1060f, 46f));
+            for (int i = 0; i < 8; i++)
+            {
+                int slot = i;
+                bool active = i == activeSlot;
+                var b = UIFactory.Button(refs.root, "Tab" + i, TabNames[i], new Vector2(148f, 46f), new Vector2(0f, 0.5f),
+                    new Vector2(74f + i * 152f, 23f), font, 22, active ? Palette.White : Palette.Ink,
+                    () => onClick?.Invoke(slot), active, active);
+                refs.buttons[i] = b;
+                refs.labels[i] = b.GetComponentInChildren<Text>(true);
+            }
+            return refs;
+        }
+
+        public static void SetTabsActive(TabRefs refs, int activeSlot)
+        {
+            if (refs == null) return;
+            for (int i = 0; i < 8; i++)
+            {
+                bool active = i == activeSlot;
+                if (refs.buttons[i] != null)
+                {
+                    var img = refs.buttons[i].GetComponent<Image>();
+                    if (img != null) img.sprite = UIFactory.Sliced(active ? "UI/btn_primary" : "UI/btn", new Vector4(10, 10, 10, 10));
+                }
+                if (refs.labels[i] != null)
+                {
+                    refs.labels[i].color = active ? Palette.White : Palette.Ink;
+                    refs.labels[i].fontStyle = FontStyle.Bold;
+                }
+            }
+        }
+
+        static int TabToSlot(int tab) => tab == TabProfile ? 0 : tab + 1;
+
+        void OnTabClicked(int slot)
+        {
+            if (slot == 1)
+            {
+                if (map != null) map.OpenInventoryFromJournal();
+                return;
+            }
+            ShowPage(slot == 0 ? TabProfile : slot - 1);
+        }
+
+        // ============================================================ 构建
+        public void Build(Transform parent)
+        {
+            font = AppFonts.UI;
+            root = UIFactory.Rect(parent, "JournalPanel", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            root.offsetMin = Vector2.zero;
+            root.offsetMax = Vector2.zero;
+            UIFactory.FullImage(root, "Dim", null, new Color(0.05f, 0.04f, 0.03f, 0.62f), raycast: true);
+
+            var panelImg = UIFactory.CenterImage(root, "Panel", UIFactory.Sliced("UI/panel", new Vector4(12, 12, 12, 12)), Color.white,
+                Vector2.zero, new Vector2(1360f, 820f), raycast: true);
+            panelImg.type = Image.Type.Sliced;
+            panel = panelImg.rectTransform;
+
+            UIFactory.Text(panel, "Title", "手 札", 42, Palette.Ink, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -22f), new Vector2(190f, 54f), font, false, FontStyle.Bold);
+            headerInfo = UIFactory.Text(panel, "HeaderInfo", "", 23, Palette.InkSoft, TextAnchor.MiddleRight,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-124f, -36f), new Vector2(780f, 34f), font);
+            UIFactory.Button(panel, "CloseButton", "×", new Vector2(52f, 52f), new Vector2(1f, 1f), new Vector2(-50f, -30f), font, 32, Palette.Ink, Close, false);
+            UIFactory.CenterImage(panel, "TitleDivider", PixelArt.UI("divider"), Palette.WithAlpha(Palette.Gold, 0.7f), new Vector2(0f, 336f), new Vector2(1240f, 4f));
+            tabs = BuildTabs(panel, font, 0, OnTabClicked);
+
+            BuildProfilePage();
+            BuildMapPage();
+            BuildBookPage();
+            BuildBeastsPage();
+            BuildVillagersPage();
+            BuildCraftPage();
+            BuildChaptersPage();
+
+            root.gameObject.SetActive(false);
+        }
+
+        public void Bind(MapController controller) => map = controller;
+
+        // ------------------------------------------------------------ 开关
+        public void Open(int tab)
+        {
+            if (root == null) return;
+            root.gameObject.SetActive(true);
+            ShowPage(tab);
+            if (map != null) map.OnPanelChanged();
+        }
+
+        public void Close()
+        {
+            if (root == null) return;
+            root.gameObject.SetActive(false);
+            if (map != null)
+            {
+                map.SetLastJournalTab(currentTab);
+                map.OnPanelChanged();
+            }
+        }
+
+        void ShowPage(int tab)
+        {
+            currentTab = Mathf.Clamp(tab, 0, TabCount - 1);
+            for (int i = 0; i < TabCount; i++) if (pages[i] != null) pages[i].SetActive(i == currentTab);
+            SetTabsActive(tabs, TabToSlot(currentTab));
+            if (map != null) map.SetLastJournalTab(currentTab);
+            RefreshHeader();
+            switch (currentTab)
+            {
+                case TabProfile: RefreshProfile(); break;
+                case TabMap: RefreshMap(); break;
+                case TabBook: RefreshBook(); break;
+                case TabBeasts: RefreshBeasts(); break;
+                case TabVillagers: RefreshVillagers(); break;
+                case TabCraft: RefreshCraft(); break;
+            }
+        }
+
+        void RefreshHeader()
+        {
+            if (headerInfo == null) return;
+            string area = map != null ? (map.CurrentRoom != null ? map.CurrentRoom.title : map.mapTitle) : "";
+            headerInfo.text = SeasonWeatherService.DateWeatherText + "　·　" + area + "　·　" + PlayerStats.Coins + " 文";
+        }
+
+        GameObject MakePage(int tab)
+        {
+            var p = UIFactory.Rect(panel, "Page_" + tab, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            p.offsetMin = Vector2.zero;
+            p.offsetMax = Vector2.zero;
+            pages[tab] = p.gameObject;
+            return p.gameObject;
+        }
+
+        // ============================================================ 个人页
+        Text AddStatRow(Transform parent, float y, string label)
+        {
+            UIFactory.Text(parent, "L_" + label, label, 24, Palette.WithAlpha(Palette.ParchmentLight, 0.7f), TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40f, y), new Vector2(240f, 40f), font);
+            var v = UIFactory.Text(parent, "V_" + label, "", 25, Palette.ParchmentLight, TextAnchor.MiddleRight,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-40f, y), new Vector2(420f, 40f), font, false, FontStyle.Bold);
+            profValues.Add(v);
+            return v;
+        }
+
+        void BuildProfilePage()
+        {
+            var page = MakePage(TabProfile);
+            var left = UIFactory.CenterImage(page.transform, "CharCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(-420f, -36f), new Vector2(430f, 610f));
+            left.type = Image.Type.Sliced;
+            left.raycastTarget = false;
+            UIFactory.CenterText(left.transform, "CardTag", "录 师 名 帖", 24, Palette.WithAlpha(Palette.ParchmentLight, 0.7f), TextAnchor.MiddleCenter,
+                new Vector2(0f, 262f), new Vector2(360f, 34f), font);
+            var stage = UIFactory.CenterImage(left.transform, "Stage", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), new Color(1f, 0.97f, 0.9f, 1f),
+                new Vector2(0f, 76f), new Vector2(236f, 300f));
+            stage.type = Image.Type.Sliced;
+            stage.raycastTarget = false;
+            for (int i = 0; i < 3; i++)
+            {
+                previewLayers[i] = UIFactory.CenterImage(left.transform, "Preview" + i, null, Color.white, new Vector2(0f, 80f), new Vector2(160f, 240f));
+                previewLayers[i].preserveAspect = true;
+                previewLayers[i].raycastTarget = false;
+            }
+            profName = UIFactory.CenterText(left.transform, "Name", "", 38, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -122f), new Vector2(380f, 50f), font, false, FontStyle.Bold);
+            profSub = UIFactory.CenterText(left.transform, "Sub", "", 22, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -166f), new Vector2(380f, 32f), font);
+            UIFactory.CenterText(left.transform, "Motto", "\"山与海皆由墨写成，\n凡被写下的名字，都会在此间活着。\"", 20, Palette.WithAlpha(Palette.ParchmentLight, 0.78f),
+                TextAnchor.MiddleCenter, new Vector2(0f, -248f), new Vector2(390f, 76f), font, false, FontStyle.Italic, 1.3f);
+
+            var right = UIFactory.CenterImage(page.transform, "StatsCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(232f, -36f), new Vector2(770f, 610f));
+            right.type = Image.Type.Sliced;
+            right.raycastTarget = false;
+            string[] labels = { "名号", "身份", "所在", "时日", "天时", "铜钱", "气血", "体力", "行囊", "工具", "山海经图鉴", "乡邻" };
+            for (int i = 0; i < labels.Length; i++) AddStatRow(right.transform, -12f - i * 47f, labels[i]);
+        }
+
+        void RefreshProfile()
+        {
+            var s = GameStateManager.EnsureInstance();
+            s.EnsureDefaults();
+            int dir = 0;
+            var body = PixelArt.Body(s.gender, s.skin, dir, 0);
+            var outfit = PixelArt.Outfit(s.gender, s.outfitColor, dir, 0);
+            var hair = PixelArt.Hair(s.hairStyle, s.hairColor, dir);
+            SetPreview(previewLayers[0], body, 300f);
+            SetPreview(previewLayers[1], outfit, 300f);
+            SetPreview(previewLayers[2], hair, 300f);
+            profName.text = string.IsNullOrWhiteSpace(s.nickname) ? "拾遗" : s.nickname;
+            profSub.text = "山海经录 · 录师　（" + (s.gender == 0 ? "男" : "女") + "）";
+
+            int cap = InventoryManager.Capacity, used = 0;
+            for (int i = 0; i < cap; i++) if (!InventoryManager.IsEmpty(i)) used++;
+            int discovered = 0, total = 0;
+            var items = ItemDatabase.Get().items;
+            foreach (var it in items)
+            {
+                if (it == null) continue;
+                total++;
+                if (InventoryManager.HasFlag("col_" + it.id)) discovered++;
+            }
+            int met = 0, aff = 0, talked = 0;
+            for (int i = 0; i < VillagerService.Count; i++)
+            {
+                int a = VillagerService.Affinity(i);
+                if (a > 0 || VillagerService.TalkedToday(i)) met++;
+                aff += a;
+                if (VillagerService.TalkedToday(i)) talked++;
+            }
+            string area = map != null ? (map.CurrentRoom != null ? map.CurrentRoom.title : map.mapTitle) : "—";
+            string[] vals =
+            {
+                profName.text,
+                "录师 · 拾遗人",
+                area,
+                SeasonWeatherService.DateText,
+                SeasonWeatherService.WeatherNameNow + "　·　本季第 " + SeasonWeatherService.WeekOfSeason + " 周",
+                PlayerStats.Coins + " 文",
+                PlayerStats.Hp + " / " + PlayerStats.MaxHp,
+                PlayerStats.Energy + " / " + PlayerStats.MaxEnergy,
+                used + " / " + cap + " 格",
+                PlayerStats.ToolName(ToolKind.Axe) + " · " + PlayerStats.ToolName(ToolKind.Pick) + " · 锄头",
+                "已录 " + discovered + " / " + total + " 件",
+                "已识 " + met + " / " + VillagerService.Count + " 人　·　今日已聊 " + talked + " 人",
+            };
+            for (int i = 0; i < profValues.Count && i < vals.Length; i++) profValues[i].text = vals[i];
+        }
+
+        static void SetPreview(Image img, Sprite sp, float maxH)
+        {
+            if (img == null) return;
+            img.sprite = sp;
+            img.enabled = sp != null;
+            if (sp == null) return;
+            float h = Mathf.Max(24f, sp.rect.height);
+            float w = Mathf.Max(16f, sp.rect.width);
+            float k = maxH / h;
+            img.rectTransform.sizeDelta = new Vector2(w * k, h * k);
+        }
+
+        // ============================================================ 地图页
+        void BuildMapPage()
+        {
+            var page = MakePage(TabMap);
+            var frame = UIFactory.CenterImage(page.transform, "MapFrame", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(-130f, -34f), new Vector2(960f, 650f));
+            frame.type = Image.Type.Sliced;
+            frame.raycastTarget = false;
+            mapImage = UIFactory.CenterImage(frame.transform, "MapImage", null, new Color(0.93f, 0.93f, 0.88f, 1f), new Vector2(0f, 0f), new Vector2(900f, 560f));
+            mapImage.preserveAspect = true;
+            mapImage.raycastTarget = false;
+            mapImageRt = mapImage.rectTransform;
+
+            mapAreaName = UIFactory.CenterText(page.transform, "AreaName", "", 38, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(530f, 260f), new Vector2(240f, 46f), font, false, FontStyle.Bold);
+            mapAreaInfo = UIFactory.CenterText(page.transform, "AreaInfo", "", 20, Palette.InkSoft, TextAnchor.UpperLeft, new Vector2(530f, -160f), new Vector2(244f, 160f), font, false, FontStyle.Normal, 1.3f);
+            UIFactory.CenterText(page.transform, "MapHint", "点上方按钮切换已到过的区域\n红色圆点为当前所在\n金色圆点为地标", 17, Palette.InkSoft, TextAnchor.UpperLeft,
+                new Vector2(530f, -310f), new Vector2(244f, 80f), font, false, FontStyle.Normal, 1.25f);
+
+            areaButtons = new Button[Areas.Length];
+            areaLabels = new Text[Areas.Length];
+            for (int i = 0; i < Areas.Length; i++)
+            {
+                int idx = i;
+                var b = UIFactory.Button(page.transform, "Area" + i, Areas[i].name, new Vector2(244f, 48f), new Vector2(0.5f, 0.5f),
+                    new Vector2(530f, 206f - i * 50f), font, 23, Palette.Ink, () => OnAreaClicked(idx), false);
+                areaButtons[i] = b;
+                areaLabels[i] = b.GetComponentInChildren<Text>(true);
+            }
+        }
+
+        void OnAreaClicked(int idx)
+        {
+            string id = Areas[idx].id;
+            bool unlocked = id == (map != null ? map.mapId : "") || InventoryManager.HasFlag("visited_" + id);
+            if (!unlocked) return;
+            viewingArea = id;
+            RefreshMap();
+        }
+
+        static AreaInfo FindArea(string id)
+        {
+            for (int i = 0; i < Areas.Length; i++) if (Areas[i].id == id) return Areas[i];
+            return Areas[0];
+        }
+
+        void RefreshMap()
+        {
+            if (mapImage == null) return;
+            if (string.IsNullOrEmpty(viewingArea)) viewingArea = map != null ? map.mapId : "village";
+            var area = FindArea(viewingArea);
+            bool unlocked = area.id == (map != null ? map.mapId : "") || InventoryManager.HasFlag("visited_" + area.id);
+            var ground = PixelArt.Ground(area.ground);
+            mapImage.sprite = ground;
+            float w = 900f, h = 560f;
+            if (ground != null)
+            {
+                float aspect = (float)ground.rect.width / Mathf.Max(1f, ground.rect.height);
+                h = w / aspect;
+                if (h > 570f) { h = 570f; w = h * aspect; }
+            }
+            mapImageRt.sizeDelta = new Vector2(w, h);
+            mapImage.color = unlocked ? Color.white : new Color(0.35f, 0.33f, 0.30f, 1f);
+
+            // 清除旧标记（除 MapImage 自身的子物体按名字清理）
+            for (int i = mapImageRt.childCount - 1; i >= 0; i--) Destroy(mapImageRt.GetChild(i).gameObject);
+            if (!unlocked)
+            {
+                UIFactory.CenterText(mapImageRt, "Locked", "未 至\n尚未到过这里", 40, Palette.ParchmentLight, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(500f, 140f), font, true, FontStyle.Bold);
+            }
+            else
+            {
+                for (int i = 0; i + 2 < area.pois.Length; i += 3)
+                {
+                    string pname = area.pois[i];
+                    float px = float.Parse(area.pois[i + 1]), py = float.Parse(area.pois[i + 2]);
+                    Vector2 pos = new Vector2(px / area.halfW * (w * 0.5f), py / area.halfH * (h * 0.5f));
+                    var dot = UIFactory.CenterImage(mapImageRt, "Poi" + i, PixelArt.Hud("marker_poi"), Color.white, pos, new Vector2(20f, 20f));
+                    dot.raycastTarget = false;
+                    UIFactory.CenterText(mapImageRt, "PoiLabel" + i, pname, 18, Palette.ParchmentLight, TextAnchor.MiddleCenter,
+                        pos + new Vector2(0f, 22f), new Vector2(200f, 26f), font, shadow: true, style: FontStyle.Bold);
+                }
+                if (map != null && map.player != null && area.id == map.mapId && map.CurrentRoom == null)
+                {
+                    Vector2 wp = map.player.transform.position;
+                    float u = Mathf.InverseLerp(map.cameraBoundsMin.x, map.cameraBoundsMax.x, wp.x);
+                    float v = Mathf.InverseLerp(map.cameraBoundsMin.y, map.cameraBoundsMax.y, wp.y);
+                    Vector2 pos = new Vector2((u - 0.5f) * w, (v - 0.5f) * h);
+                    var mark = UIFactory.CenterImage(mapImageRt, "PlayerMark", PixelArt.Hud("marker_player"), Color.white, pos, new Vector2(32f, 32f));
+                    mark.raycastTarget = false;
+                }
+            }
+
+            mapAreaName.text = area.name;
+            bool here = map != null && area.id == map.mapId;
+            mapAreaInfo.text = (here ? "【当前所在】\n" : (unlocked ? "【已到过】\n" : "【未至】\n")) + area.desc;
+
+            for (int i = 0; i < Areas.Length; i++)
+            {
+                bool au = Areas[i].id == (map != null ? map.mapId : "") || InventoryManager.HasFlag("visited_" + Areas[i].id);
+                bool sel = Areas[i].id == area.id;
+                areaButtons[i].interactable = au;
+                areaLabels[i].text = au ? Areas[i].name : "？？？";
+                var img = areaButtons[i].GetComponent<Image>();
+                if (img != null) img.sprite = UIFactory.Sliced(sel ? "UI/btn_primary" : "UI/btn", new Vector4(10, 10, 10, 10));
+                areaLabels[i].color = sel ? Palette.White : (au ? Palette.Ink : Palette.WithAlpha(Palette.InkLight, 0.6f));
+            }
+        }
+
+        // ============================================================ 山海经页
+        void BuildBookPage()
+        {
+            var page = MakePage(TabBook);
+            string[] fnames = { "全 部", "材料矿物", "食材作物", "古物奇珍", "工具其他" };
+            filterButtons = new Button[fnames.Length];
+            filterLabels = new Text[fnames.Length];
+            for (int i = 0; i < fnames.Length; i++)
+            {
+                int idx = i;
+                var b = UIFactory.Button(page.transform, "Filter" + i, fnames[i], new Vector2(i == 0 ? 110f : 136f, 42f), new Vector2(0.5f, 0.5f),
+                    new Vector2(-517f + (i == 0 ? 0f : 132f + (i - 1) * 144f), 294f), font, 21, Palette.Ink, () => { bookFilter = idx; bookPage = 0; bookSelected = -1; RefreshBook(); }, false);
+                filterButtons[i] = b;
+                filterLabels[i] = b.GetComponentInChildren<Text>(true);
+            }
+            bookCount = UIFactory.CenterText(page.transform, "BookCount", "", 22, Palette.InkSoft, TextAnchor.MiddleCenter, new Vector2(-300f, -336f), new Vector2(600f, 32f), font);
+
+            for (int i = 0; i < BookPageSize; i++)
+            {
+                int col = i % BookCols, row = i / BookCols;
+                var c = new BookCell();
+                c.rt = UIFactory.Rect(page.transform, "BookCell" + i, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f),
+                    new Vector2(54f + col * 82f, -158f - row * 82f), new Vector2(68f, 68f));
+                c.bg = c.rt.gameObject.AddComponent<Image>();
+                c.bg.sprite = PixelArt.Hud("slot");
+                c.bg.type = Image.Type.Sliced;
+                c.bg.raycastTarget = true;
+                int idx = i;
+                var h = c.rt.gameObject.AddComponent<SlotClickHandler>();
+                h.index = i;
+                h.onClick = (k, btn) => { int gi = bookPage * BookPageSize + idx; if (gi < bookList.Count) { bookSelected = gi; RefreshBook(); } };
+                c.icon = UIFactory.Image(c.rt, "Icon", null, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 8f), new Vector2(42f, 42f));
+                c.icon.preserveAspect = true;
+                c.icon.raycastTarget = false;
+                c.mark = UIFactory.CenterText(c.rt, "Mark", "?", 28, Palette.WithAlpha(Palette.InkLight, 0.65f), TextAnchor.MiddleCenter, new Vector2(0f, 10f), new Vector2(40f, 40f), font, false, FontStyle.Bold);
+                c.label = UIFactory.CenterText(c.rt, "Label", "", 14, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, -23f), new Vector2(72f, 18f), font);
+                c.label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                bookCells[i] = c;
+            }
+            UIFactory.Button(page.transform, "PrevPage", "‹ 上一页", new Vector2(130f, 44f), new Vector2(0.5f, 0.5f), new Vector2(-500f, -270f), font, 22, Palette.Ink, () => { if (bookPage > 0) { bookPage--; bookSelected = -1; RefreshBook(); } }, false);
+            UIFactory.Button(page.transform, "NextPage", "下一页 ›", new Vector2(130f, 44f), new Vector2(0.5f, 0.5f), new Vector2(-140f, -270f), font, 22, Palette.Ink, () => { if ((bookPage + 1) * BookPageSize < bookList.Count) { bookPage++; bookSelected = -1; RefreshBook(); } }, false);
+            bookPageText = UIFactory.CenterText(page.transform, "PageText", "", 22, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(-320f, -270f), new Vector2(180f, 34f), font);
+
+            var detail = UIFactory.CenterImage(page.transform, "BookDetail", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(360f, -22f), new Vector2(540f, 606f));
+            detail.type = Image.Type.Sliced;
+            detail.raycastTarget = false;
+            var ibg = UIFactory.CenterImage(detail.transform, "IconBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(0f, 212f), new Vector2(108f, 108f));
+            ibg.type = Image.Type.Sliced;
+            ibg.raycastTarget = false;
+            bookIcon = UIFactory.CenterImage(ibg.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(82f, 82f));
+            bookIcon.preserveAspect = true;
+            bookIcon.raycastTarget = false;
+            bookName = UIFactory.CenterText(detail.transform, "Name", "", 34, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 128f), new Vector2(480f, 46f), font, false, FontStyle.Bold);
+            bookCat = UIFactory.CenterText(detail.transform, "Cat", "", 22, Palette.WithAlpha(Palette.ParchmentLight, 0.75f), TextAnchor.MiddleCenter, new Vector2(0f, 88f), new Vector2(480f, 26f), font);
+            bookSource = UIFactory.CenterText(detail.transform, "Source", "", 18, new Color(0.92f, 0.78f, 0.46f, 1f), TextAnchor.MiddleCenter, new Vector2(0f, 28f), new Vector2(480f, 76f), font, false, FontStyle.Italic, 1.15f);
+            bookDesc = UIFactory.CenterText(detail.transform, "Desc", "", 21, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -6f), new Vector2(460f, 150f), font, false, FontStyle.Normal, 1.3f);
+            bookMeta = UIFactory.CenterText(detail.transform, "Meta", "", 20, Palette.GoldLight, TextAnchor.LowerLeft, new Vector2(0f, -226f), new Vector2(460f, 136f), font, false, FontStyle.Normal, 1.3f);
+        }
+
+        void SetBookSource(ItemDef def)
+        {
+            bool has = def != null && def.HasShanhaiSource;
+            bookSource.gameObject.SetActive(has);
+            bookSource.text = has ? def.shanhaiSource + "\n「" + def.shanhaiQuote + "」" : "";
+            bookDesc.rectTransform.anchoredPosition = new Vector2(0f, has ? -84f : -6f);
+            bookDesc.rectTransform.sizeDelta = new Vector2(460f, has ? 136f : 150f);
+        }
+
+        bool BookFilterMatch(ItemDef d)
+        {
+            switch (bookFilter)
+            {
+                case 1: return d.category == ItemCategory.Material || d.category == ItemCategory.Mineral;
+                case 2: return d.category == ItemCategory.Forage || d.category == ItemCategory.Seed || d.category == ItemCategory.Crop || d.category == ItemCategory.Fish || d.category == ItemCategory.Consumable || d.category == ItemCategory.Dish;
+                case 3: return d.category == ItemCategory.Curio;
+                case 4: return d.category == ItemCategory.Tool || d.category == ItemCategory.Weapon || d.category == ItemCategory.Quest;
+            }
+            return true;
+        }
+
+        void RefreshBook()
+        {
+            if (bookCells[0] == null) return;
+            var items = ItemDatabase.Get().items;
+            int total = 0, discovered = 0;
+            bookList.Clear();
+            foreach (var it in items)
+            {
+                if (it == null) continue;
+                total++;
+                if (InventoryManager.HasFlag("col_" + it.id)) discovered++;
+                if (BookFilterMatch(it)) bookList.Add(it);
+            }
+            int pageCount = Mathf.Max(1, Mathf.CeilToInt(bookList.Count / (float)BookPageSize));
+            bookPage = Mathf.Clamp(bookPage, 0, pageCount - 1);
+            for (int f = 0; f < filterButtons.Length; f++)
+            {
+                bool sel = f == bookFilter;
+                var img = filterButtons[f].GetComponent<Image>();
+                if (img != null) img.sprite = UIFactory.Sliced(sel ? "UI/btn_primary" : "UI/btn", new Vector4(10, 10, 10, 10));
+                filterLabels[f].color = sel ? Palette.White : Palette.Ink;
+            }
+            for (int i = 0; i < BookPageSize; i++)
+            {
+                int gi = bookPage * BookPageSize + i;
+                var c = bookCells[i];
+                bool has = gi < bookList.Count;
+                c.rt.gameObject.SetActive(has);
+                if (!has) continue;
+                var d = bookList[gi];
+                bool known = InventoryManager.HasFlag("col_" + d.id);
+                c.bg.sprite = PixelArt.Hud(gi == bookSelected ? "slot_sel" : "slot");
+                if (known)
+                {
+                    c.icon.enabled = true;
+                    c.icon.sprite = PixelArt.Item(d.id);
+                    c.mark.text = "";
+                    c.label.text = ItemDatabase.DisplayName(d);
+                    c.label.color = Palette.Ink;
+                }
+                else
+                {
+                    c.icon.enabled = false;
+                    c.mark.text = "?";
+                    c.label.text = "？？？";
+                    c.label.color = Palette.WithAlpha(Palette.InkLight, 0.7f);
+                }
+            }
+            bookCount.text = "已录 " + discovered + " / " + total + " 件";
+            bookPageText.text = (bookPage + 1) + " / " + pageCount;
+
+            if (bookSelected < 0 || bookSelected >= bookList.Count)
+            {
+                bookIcon.enabled = false;
+                bookName.text = "物品收藏";
+                bookCat.text = "已收录 " + discovered + " 件";
+                bookDesc.text = "凡入过行囊的东西，都会被古册记下一笔。\n\n点击左侧条目查看详情；未发现的条目会显示为「？？？」。\n\n继续采集、种植、交易与收藏，把散落的名字一一录回。";
+                bookMeta.text = "";
+                SetBookSource(null);
+                return;
+            }
+            var def = bookList[bookSelected];
+            bool k2 = InventoryManager.HasFlag("col_" + def.id);
+            if (!k2)
+            {
+                bookIcon.enabled = false;
+                bookName.text = "？？？";
+                bookCat.text = "尚未收录";
+                bookDesc.text = "还没有得到过这件东西。\n获得一次后，它就会被《山海经录》记下。";
+                bookMeta.text = "";
+                SetBookSource(null);
+                return;
+            }
+            bookIcon.enabled = true;
+            bookIcon.sprite = PixelArt.Item(def.id);
+            bookName.text = ItemDatabase.DisplayName(def);
+            bookCat.text = def.CategoryName + (def.phase == ItemPhase.Farming ? "　·　田亩" : "");
+            bookDesc.text = def.desc;
+            SetBookSource(def);
+            var lines = new List<string>();
+            if (def.price > 0) lines.Add("基价：" + def.price + " 文");
+            if (def.usable)
+            {
+                if (def.fullRestore) lines.Add("食用：气血与体力回满");
+                else if (BeastService.IsSpecialty(def.id))
+                {
+                    string bid = BeastService.SpecialtyBuffId(def.id);
+                    string eat = def.energyRestore > 0 ? "气血与体力 +" + def.energyRestore : "";
+                    if (!string.IsNullOrEmpty(bid))
+                        eat += (eat.Length > 0 ? "；" : "") + "下场战斗·" + BeastService.SpecialtyBuffName(bid);
+                    lines.Add("食用：" + eat);
+                }
+                else lines.Add("食用：气血 +" + def.energyRestore + " · 体力 +" + def.energyRestore);
+            }
+            if (GiftService.CanGift(def)) lines.Add("送礼：基础好感 +" + GiftService.BaseValue(def.id));
+            if (def.category == ItemCategory.Seed) lines.Add("用法：在农场翻松的田块上播种");
+            if (def.IsTool) lines.Add("工具：不可出售");
+            if (BeastService.IsSpecialty(def.id)) lines.Add("特品：只能出售 / 送礼 / 食用，不用于战斗");
+            bookMeta.text = string.Join("\n", lines);
+        }
+
+        // ============================================================ 山海经页（异兽与经文特品）
+        void BuildBeastsPage()
+        {
+            var page = MakePage(TabBeasts);
+            beastProgress = UIFactory.CenterText(page.transform, "Progress", "", 23, Palette.InkSoft, TextAnchor.MiddleLeft,
+                new Vector2(-325f, 300f), new Vector2(760f, 34f), font, false, FontStyle.Bold);
+
+            // 异兽格 3×3
+            int n = BeastService.Total;
+            for (int i = 0; i < n; i++)
+            {
+                int col = i % 3, row = i / 3;
+                int idx = i;
+                var card = UIFactory.CenterImage(page.transform, "BeastCard" + i, UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white,
+                    new Vector2(-550f + col * 180f, 206f - row * 162f), new Vector2(152f, 152f), raycast: true);
+                card.type = Image.Type.Sliced;
+                var btn = card.gameObject.AddComponent<Button>();
+                btn.targetGraphic = card;
+                btn.transition = Selectable.Transition.None;
+                btn.onClick.AddListener(() => { specialSelected = false; selectedBeast = idx; RefreshBeasts(); });
+                var icon = UIFactory.CenterImage(card.transform, "Portrait", null, Color.white, new Vector2(0f, 10f), new Vector2(104f, 104f));
+                icon.preserveAspect = true;
+                icon.raycastTarget = false;
+                var mark = UIFactory.CenterText(card.transform, "Mark", "?", 40, Palette.WithAlpha(Palette.InkLight, 0.6f), TextAnchor.MiddleCenter,
+                    new Vector2(0f, 10f), new Vector2(104f, 104f), font, false, FontStyle.Bold);
+                var label = UIFactory.CenterText(card.transform, "Label", "", 19, Palette.Ink, TextAnchor.MiddleCenter,
+                    new Vector2(0f, -56f), new Vector2(146f, 26f), font, false, FontStyle.Bold);
+                beastCells[i] = new BeastCell { bg = card, icon = icon, mark = mark, label = label };
+            }
+
+            // 经文特品栏（左侧底部，只读说明：只能出售 / 送礼 / 食用）
+            var specialBg = UIFactory.CenterImage(page.transform, "SpecialCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(-330f, -290f), new Vector2(690f, 184f));
+            specialBg.type = Image.Type.Sliced;
+            specialBg.raycastTarget = false;
+            UIFactory.CenterText(specialBg.transform, "SpTitle", "经 文 特 品　·　只可出售 / 送礼 / 食用", 19, Palette.GoldLight, TextAnchor.MiddleCenter,
+                new Vector2(0f, 70f), new Vector2(640f, 26f), font, false, FontStyle.Bold);
+            for (int i = 0; i < BeastService.SpecialtyIds.Length; i++)
+            {
+                int idx = i;
+                var rowRt = UIFactory.CenterRect(specialBg.transform, "SpRow" + i, new Vector2(0f, 40f - i * 25f), new Vector2(660f, 24f));
+                var rowImg = rowRt.gameObject.AddComponent<Image>();
+                rowImg.color = new Color(0f, 0f, 0f, 0f);
+                rowImg.raycastTarget = true;
+                var rowBtn = rowRt.gameObject.AddComponent<Button>();
+                rowBtn.targetGraphic = rowImg;
+                rowBtn.transition = Selectable.Transition.None;
+                rowBtn.onClick.AddListener(() => { specialSelected = true; selectedSpecial = idx; RefreshBeasts(); });
+                specialLabels[i] = UIFactory.StretchText(rowRt, "Text", "", 16, Palette.ParchmentLight, TextAnchor.MiddleLeft, font, new Vector4(10f, 0f, 8f, 0f));
+            }
+
+            // 右侧详情（异兽 / 经文特品共用）
+            var detail = UIFactory.CenterImage(page.transform, "BeastDetail", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(360f, -22f), new Vector2(540f, 606f));
+            detail.type = Image.Type.Sliced;
+            detail.raycastTarget = false;
+            var pbg = UIFactory.CenterImage(detail.transform, "PortraitBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(0f, 206f), new Vector2(180f, 180f));
+            pbg.type = Image.Type.Sliced;
+            pbg.raycastTarget = false;
+            beastPortrait = UIFactory.CenterImage(pbg.transform, "Portrait", null, Color.white, Vector2.zero, new Vector2(160f, 160f));
+            beastPortrait.preserveAspect = true;
+            beastPortrait.raycastTarget = false;
+            beastName = UIFactory.CenterText(detail.transform, "Name", "", 36, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 92f), new Vector2(480f, 46f), font, false, FontStyle.Bold);
+            beastMountain = UIFactory.CenterText(detail.transform, "Mountain", "", 21, Palette.WithAlpha(Palette.ParchmentLight, 0.8f), TextAnchor.MiddleCenter, new Vector2(0f, 54f), new Vector2(484f, 28f), font);
+            beastQuote = UIFactory.CenterText(detail.transform, "Quote", "", 20, new Color(0.9f, 0.76f, 0.44f, 1f), TextAnchor.UpperLeft, new Vector2(0f, -20f), new Vector2(468f, 92f), font, false, FontStyle.Italic, 1.3f);
+            beastLoc = UIFactory.CenterText(detail.transform, "Loc", "", 19, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -104f), new Vector2(468f, 50f), font, false, FontStyle.Normal, 1.25f);
+            beastDrops = UIFactory.CenterText(detail.transform, "Drops", "", 19, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -172f), new Vector2(468f, 86f), font, false, FontStyle.Normal, 1.25f);
+            beastStatus = UIFactory.CenterText(detail.transform, "Status", "", 22, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -236f), new Vector2(480f, 30f), font);
+        }
+
+        static string SpecialtyLoc(string id)
+        {
+            switch (id)
+            {
+                case "FRG_ZHUYU": return "招摇村药田旁、青丘林古树空地采集点（祝余）";
+                case "FRG_MIGU": return "青丘林 · 迷谷林采集（迷谷树概率掉落）";
+                case "MAT_YPEI": return "丽麂水泽、青丘林清池东岸、青禾农场竹塘东岸采集点";
+                case "MAT_CASSIA": return "招摇村药田东侧桂树采集（桂枝）";
+                case "MAT_GUANYU": return "战胜灌灌（青丘林古树空地）掉落";
+            }
+            return "";
+        }
+
+        void RefreshBeasts()
+        {
+            if (beastCells[0] == null) return;
+            var all = BeastService.All;
+            selectedBeast = Mathf.Clamp(selectedBeast, 0, all.Length - 1);
+            for (int i = 0; i < all.Length; i++)
+            {
+                var def = all[i];
+                bool caught = def.Caught;
+                bool sel = !specialSelected && i == selectedBeast;
+                var c = beastCells[i];
+                c.bg.sprite = UIFactory.Sliced(sel ? "UI/slot_sel" : "UI/slot", new Vector4(6, 6, 6, 6));
+                if (caught)
+                {
+                    c.icon.enabled = true;
+                    c.icon.sprite = Resources.Load<Sprite>("Art/Beasts/" + def.key);
+                    c.mark.text = "";
+                    c.label.text = def.name;
+                    c.label.color = Palette.Ink;
+                }
+                else
+                {
+                    c.icon.enabled = false;
+                    c.mark.text = "?";
+                    c.label.text = "？？？";
+                    c.label.color = Palette.WithAlpha(Palette.InkLight, 0.7f);
+                }
+            }
+            beastProgress.text = "山海经 · 已录 " + BeastService.CaughtCount + " / 共 " + BeastService.Total + " 兽　·　可助战 " + BeastService.CaughtCount + " 只（每只每场一次，耗灵力）";
+
+            for (int i = 0; i < specialLabels.Length; i++)
+            {
+                string id = BeastService.SpecialtyIds[i];
+                var idef = ItemDatabase.Find(id);
+                string nm = idef != null ? ItemDatabase.DisplayName(idef) : id;
+                bool have = InventoryManager.HasFlag("col_" + id) || InventoryManager.CountOf(id) > 0;
+                bool sel = specialSelected && selectedSpecial == i;
+                var lbl = specialLabels[i];
+                lbl.text = (sel ? "▸ " : "　") + nm + "　「" + (have ? BeastService.QuoteOfItem(id) : "？？？") + "」　"
+                    + (have ? BeastService.SpecialtyEffectShort(id) : "<color=#9A968C>未获取</color>");
+                lbl.color = sel ? Palette.GoldLight : (have ? Palette.ParchmentLight : Palette.WithAlpha(Palette.ParchmentLight, 0.55f));
+                lbl.fontStyle = sel ? FontStyle.Bold : FontStyle.Normal;
+            }
+
+            if (specialSelected) { RefreshSpecialDetail(); return; }
+
+            var def2 = all[selectedBeast];
+            var portrait = Resources.Load<Sprite>("Art/Beasts/" + def2.key);
+            beastPortrait.enabled = def2.Caught && portrait != null;
+            beastPortrait.sprite = portrait;
+            bool apocryphal = def2.key == "shanjing" || def2.key == "mojing";
+            beastName.text = def2.Caught ? def2.name : "？？？";
+            beastMountain.text = (apocryphal ? "《山海经录》 · " : "《南山经》 · ") + def2.mountain
+                + (def2.boss ? "　·　BOSS" : (def2.elite ? "　·　精英" : ""));
+            beastQuote.text = def2.Caught ? "「" + def2.quote + "」" : "尚未在此间遇见它。";
+            beastLoc.text = "出没：" + def2.locText;
+            var card = BeastService.CardOfBeast(def2.key);
+            string cardLine = "";
+            if (card != null)
+            {
+                if (!def2.Caught) cardLine = "\n异兽助战「" + card.name + "」：首次战胜并录名后解锁（耗 " + card.cost + " 灵力，每场限一次）";
+                else cardLine = "\n异兽助战「" + card.name + "」：已解锁（耗 " + card.cost + " 灵力，每场限一次）";
+            }
+            beastDrops.text = "掉落与录名：" + def2.dropsText + cardLine;
+            beastStatus.text = def2.Caught ? (def2.repeatable ? "已录名 · 可再战切磋" : "已录名 · 战斗中点异兽栏可助战") : "未录名 · 靠近按 F 对战，首次战胜即录名";
+            beastStatus.color = def2.Caught ? Palette.GoldLight : new Color(0.92f, 0.6f, 0.5f, 1f);
+        }
+
+        void RefreshSpecialDetail()
+        {
+            string id = BeastService.SpecialtyIds[Mathf.Clamp(selectedSpecial, 0, BeastService.SpecialtyIds.Length - 1)];
+            var idef = ItemDatabase.Find(id);
+            bool have = InventoryManager.HasFlag("col_" + id) || InventoryManager.CountOf(id) > 0;
+            string buffId = BeastService.SpecialtyBuffId(id);
+            bool pending = !string.IsNullOrEmpty(buffId) && PlayerStats.HasPendingBuff(buffId);
+            var sp = PixelArt.Item(id);
+            beastPortrait.sprite = sp;
+            beastPortrait.enabled = sp != null;
+            beastName.text = idef != null ? ItemDatabase.DisplayName(idef) : id;
+            beastMountain.text = (idef != null && idef.HasShanhaiSource ? idef.shanhaiSource : "") + "　·　经文特品";
+            beastQuote.text = idef != null ? "「" + idef.shanhaiQuote + "」" : "";
+            beastLoc.text = "获取：" + SpecialtyLoc(id) + "\n行囊拥有 ×" + InventoryManager.CountOf(id) + (have ? "" : "　（尚未获得）");
+            int baseGift = GiftService.BaseValue(id);
+            int basePrice = idef != null ? idef.price : 0;
+            beastDrops.text = "食用效果：" + BeastService.SpecialtyEffectText(id)
+                + "\n只能出售、送礼或食用，不能带入战斗当道具卡。\n可出售（基价 " + basePrice + " 文）· 可送礼（基础好感 +" + baseGift + "）";
+            if (pending)
+            {
+                beastStatus.text = "已食用 · 下一场战斗生效中：" + BeastService.SpecialtyBuffName(buffId);
+                beastStatus.color = Palette.GoldLight;
+            }
+            else
+            {
+                beastStatus.text = "在行囊 / 快捷栏中食用，战斗外使用，不占异兽栏";
+                beastStatus.color = Palette.WithAlpha(Palette.ParchmentLight, 0.75f);
+            }
+        }
+
+        // ============================================================ 好感页
+        void BuildVillagersPage()
+        {
+            var page = MakePage(TabVillagers);
+            for (int i = 0; i < 15; i++)
+            {
+                int col = i % 5, row = i / 5;
+                int idx = i;
+                var card = UIFactory.CenterImage(page.transform, "VCard" + i, UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                    new Vector2(-620f + col * 140f + 66f, 200f - row * 116f - 52f), new Vector2(132f, 106f), raycast: true);
+                card.type = Image.Type.Sliced;
+                var btn = card.gameObject.AddComponent<Button>();
+                btn.targetGraphic = card;
+                btn.onClick.AddListener(() => { selectedVillager = idx; RefreshVillagers(); });
+                var av = UIFactory.CenterImage(card.transform, "Avatar", PixelArt.Npc(i, 0), Color.white, new Vector2(0f, 22f), new Vector2(44f, 62f));
+                av.preserveAspect = true;
+                av.raycastTarget = false;
+                var nm = UIFactory.CenterText(card.transform, "Name", VillagerService.Get(i).name, 19, Palette.ParchmentLight, TextAnchor.MiddleCenter,
+                    new Vector2(0f, -34f), new Vector2(126f, 28f), font, false, FontStyle.Bold);
+                nm.horizontalOverflow = HorizontalWrapMode.Overflow;
+                villagerCards[i] = new VillagerCard { bg = card, name = nm };
+            }
+
+            var detail = UIFactory.CenterImage(page.transform, "VillagerDetail", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(340f, -22f), new Vector2(560f, 606f));
+            detail.type = Image.Type.Sliced;
+            detail.raycastTarget = false;
+            var abg = UIFactory.CenterImage(detail.transform, "AvatarBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(0f, 196f), new Vector2(124f, 156f));
+            abg.type = Image.Type.Sliced;
+            abg.raycastTarget = false;
+            vAvatar = UIFactory.CenterImage(abg.transform, "Avatar", null, Color.white, Vector2.zero, new Vector2(96f, 132f));
+            vAvatar.preserveAspect = true;
+            vAvatar.raycastTarget = false;
+            vName = UIFactory.CenterText(detail.transform, "Name", "", 36, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 84f), new Vector2(480f, 46f), font, false, FontStyle.Bold);
+            vIdentity = UIFactory.CenterText(detail.transform, "Identity", "", 22, Palette.WithAlpha(Palette.ParchmentLight, 0.78f), TextAnchor.MiddleCenter, new Vector2(0f, 46f), new Vector2(480f, 30f), font);
+            for (int i = 0; i < 10; i++)
+            {
+                var img = UIFactory.CenterImage(detail.transform, "Heart" + i, PixelArt.Hud("heart_empty"), Color.white, new Vector2(-108f + i * 24f, 8f), new Vector2(24f, 22f));
+                img.raycastTarget = false;
+                vHearts[i] = img;
+            }
+            vAff = UIFactory.CenterText(detail.transform, "Aff", "", 23, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -28f), new Vector2(480f, 30f), font);
+            vStatus = UIFactory.CenterText(detail.transform, "Status", "", 21, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -64f), new Vector2(480f, 28f), font);
+            vPersona = UIFactory.CenterText(detail.transform, "Persona", "", 21, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -140f), new Vector2(470f, 92f), font, false, FontStyle.Normal, 1.28f);
+            vGift = UIFactory.CenterText(detail.transform, "GiftInfo", "", 18, new Color(0.92f, 0.78f, 0.46f, 1f), TextAnchor.UpperLeft, new Vector2(0f, -232f), new Vector2(490f, 62f), font, false, FontStyle.Normal, 1.25f);
+            UIFactory.CenterText(page.transform, "Hint", "靠近村民按 F 交谈；手持可送之物时按鼠标右键送礼（每人每日 1 次、每 7 日 2 份；送对喜好翻倍，讨厌 -4）。", 20, Palette.InkSoft, TextAnchor.MiddleCenter,
+                new Vector2(0f, -362f), new Vector2(1120f, 30f), font);
+        }
+
+        void RefreshVillagers()
+        {
+            if (villagerCards[0] == null) return;
+            for (int i = 0; i < 15; i++)
+            {
+                bool sel = i == selectedVillager;
+                villagerCards[i].bg.sprite = UIFactory.Sliced(sel ? "UI/slot_sel" : "UI/panel_dark", new Vector4(sel ? 6 : 10, sel ? 6 : 10, sel ? 6 : 10, sel ? 6 : 10));
+                villagerCards[i].bg.color = sel ? Color.white : new Color(0.92f, 0.92f, 0.92f, 1f);
+                villagerCards[i].name.color = sel ? Palette.Ink : Palette.ParchmentLight;
+            }
+            var p = VillagerService.Get(selectedVillager);
+            vAvatar.sprite = PixelArt.Npc(selectedVillager, 0);
+            vName.text = p.name;
+            vIdentity.text = p.identity;
+            int hearts = VillagerService.Hearts(selectedVillager);
+            for (int i = 0; i < 10; i++) vHearts[i].sprite = PixelArt.Hud(i < hearts ? "heart_full" : "heart_empty");
+            vAff.text = "好感 " + VillagerService.Affinity(selectedVillager) + " / " + VillagerService.MaxAffinity + "　（" + hearts + " 心）";
+            bool talked = VillagerService.TalkedToday(selectedVillager);
+            bool canGift = VillagerService.CanGiftToday(selectedVillager, out string _);
+            vStatus.text = (talked ? "今日已聊过 · 明日再来" : "今日尚未聊 · 首次聊天 +6") + "　·　" + (canGift ? "今日可送礼" : "今日已送过礼");
+            vStatus.color = (talked && !canGift) ? Palette.WithAlpha(Palette.ParchmentLight, 0.75f) : Palette.GoldLight;
+            vPersona.text = p.persona;
+            var sb = new StringBuilder();
+            sb.Append("送礼：今日 ").Append(VillagerService.GiftedToday(selectedVillager) ? "1" : "0").Append(" / 1 · 本周 ")
+              .Append(VillagerService.GiftsThisWeek(selectedVillager)).Append(" / 2");
+            sb.Append("\n最爱：");
+            if (p.loved != null)
+                for (int i = 0; i < p.loved.Length; i++)
+                {
+                    if (i > 0) sb.Append("、");
+                    sb.Append(ItemDatabase.DisplayName(p.loved[i]));
+                }
+            sb.Append("　讨厌：").Append(ItemDatabase.DisplayName(p.disliked));
+            vGift.text = sb.ToString();
+        }
+
+        // ============================================================ 制作页
+        void BuildCraftPage()
+        {
+            var page = MakePage(TabCraft);
+            var recipes = CraftingService.Recipes;
+            for (int i = 0; i < recipes.Length; i++)
+            {
+                int idx = i;
+                var r = recipes[i];
+                var row = UIFactory.CenterImage(page.transform, "Recipe" + i, UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                    new Vector2(-360f, 188f - i * 118f), new Vector2(540f, 104f), raycast: true);
+                row.type = Image.Type.Sliced;
+                var btn = row.gameObject.AddComponent<Button>();
+                btn.targetGraphic = row;
+                btn.onClick.AddListener(() => { selectedRecipe = idx; RefreshCraft(); });
+                var ic = UIFactory.CenterImage(row.transform, "Icon", PixelArt.Item(r.outId), Color.white, new Vector2(-212f, 0f), new Vector2(62f, 62f));
+                ic.preserveAspect = true;
+                ic.raycastTarget = false;
+                var nm = UIFactory.Text(row.transform, "Name", CraftingService.OutName(r), 27, Palette.GoldLight, TextAnchor.MiddleLeft,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(112f, 18f), new Vector2(400f, 36f), font, false, FontStyle.Bold);
+                var nt = UIFactory.Text(row.transform, "Note", r.note, 18, Palette.WithAlpha(Palette.ParchmentLight, 0.78f), TextAnchor.UpperLeft,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(112f, -18f), new Vector2(412f, 42f), font, false, FontStyle.Normal, 1.15f);
+                recipeRows[i] = new RecipeRow { bg = row, icon = ic, name = nm, note = nt };
+            }
+            UIFactory.CenterText(page.transform, "CraftHint", "制作不需要工作台：材料齐了就能做，做好的东西直接放进行囊。", 20, Palette.InkSoft, TextAnchor.MiddleCenter,
+                new Vector2(-360f, -356f), new Vector2(600f, 30f), font);
+
+            var detail = UIFactory.CenterImage(page.transform, "CraftDetail", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(290f, -22f), new Vector2(600f, 606f));
+            detail.type = Image.Type.Sliced;
+            detail.raycastTarget = false;
+            var ibg = UIFactory.CenterImage(detail.transform, "IconBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(0f, 214f), new Vector2(108f, 108f));
+            ibg.type = Image.Type.Sliced;
+            ibg.raycastTarget = false;
+            craftIcon = UIFactory.CenterImage(ibg.transform, "Icon", null, Color.white, Vector2.zero, new Vector2(82f, 82f));
+            craftIcon.preserveAspect = true;
+            craftIcon.raycastTarget = false;
+            craftName = UIFactory.CenterText(detail.transform, "Name", "", 35, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 134f), new Vector2(520f, 46f), font, false, FontStyle.Bold);
+            craftNote = UIFactory.CenterText(detail.transform, "Note", "", 21, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, 88f), new Vector2(520f, 56f), font, false, FontStyle.Normal, 1.2f);
+            UIFactory.CenterText(detail.transform, "MatsLabel", "所 需 材 料", 22, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 36f), new Vector2(300f, 30f), font, false, FontStyle.Bold);
+            craftMats = UIFactory.CenterText(detail.transform, "Mats", "", 24, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -50f), new Vector2(460f, 120f), font, false, FontStyle.Normal, 1.4f);
+            craftStatus = UIFactory.CenterText(detail.transform, "Status", "", 21, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -156f), new Vector2(520f, 30f), font);
+            craftBtn = UIFactory.Button(detail.transform, "CraftButton", "制 作", new Vector2(280f, 62f), new Vector2(0.5f, 0.5f), new Vector2(0f, -222f), font, 30, Palette.White, OnCraft, true, true);
+        }
+
+        void OnCraft()
+        {
+            var r = CraftingService.Recipes[Mathf.Clamp(selectedRecipe, 0, CraftingService.Recipes.Length - 1)];
+            if (CraftingService.TryCraft(r, out string msg))
+            {
+                if (map != null)
+                {
+                    if (map.hud != null) map.hud.Toast(msg);
+                    map.RequestSave();
+                }
+            }
+            else if (map != null && map.hud != null && !string.IsNullOrEmpty(msg))
+            {
+                map.hud.Toast(msg);
+            }
+            RefreshCraft();
+        }
+
+        void RefreshCraft()
+        {
+            if (recipeRows[0] == null) return;
+            var recipes = CraftingService.Recipes;
+            selectedRecipe = Mathf.Clamp(selectedRecipe, 0, recipes.Length - 1);
+            for (int i = 0; i < recipes.Length; i++)
+            {
+                bool sel = i == selectedRecipe;
+                recipeRows[i].bg.sprite = UIFactory.Sliced(sel ? "UI/btn_primary" : "UI/panel_dark", new Vector4(sel ? 10 : 10, sel ? 10 : 10, sel ? 10 : 10, sel ? 10 : 10));
+                recipeRows[i].name.color = sel ? Palette.White : Palette.GoldLight;
+                recipeRows[i].note.color = sel ? Palette.WithAlpha(Palette.White, 0.85f) : Palette.WithAlpha(Palette.ParchmentLight, 0.78f);
+            }
+            var r = recipes[selectedRecipe];
+            craftIcon.sprite = PixelArt.Item(r.outId);
+            craftName.text = CraftingService.OutName(r) + (r.outCount > 1 ? " ×" + r.outCount : "");
+            craftNote.text = r.note;
+            var lines = new List<string>();
+            for (int i = 0; i < r.inputIds.Length; i++)
+            {
+                var def = ItemDatabase.Find(r.inputIds[i]);
+                string nm = def != null ? ItemDatabase.DisplayName(def) : r.inputIds[i];
+                int have = InventoryManager.CountOf(r.inputIds[i]);
+                bool enough = have >= r.inputCounts[i];
+                lines.Add((enough ? "<color=#F2D48E>" : "<color=#E98A76>") + nm + "</color>　持有 " + have + " / 需要 " + r.inputCounts[i]);
+            }
+            craftMats.text = string.Join("\n", lines);
+            bool can = CraftingService.CanCraft(r, out string reason);
+            craftBtn.interactable = can;
+            craftStatus.text = can ? "材料齐备，可以制作。" : reason;
+            craftStatus.color = can ? Palette.GoldLight : new Color(0.92f, 0.6f, 0.5f, 1f);
+        }
+
+        // ============================================================ 章节页
+        void BuildChaptersPage()
+        {
+            var page = MakePage(TabChapters);
+            var card = UIFactory.CenterImage(page.transform, "ChapterCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(0f, 150f), new Vector2(1080f, 180f));
+            card.type = Image.Type.Sliced;
+            card.raycastTarget = false;
+            var badge = UIFactory.CenterImage(card.transform, "NoBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(-445f, 0f), new Vector2(154f, 92f));
+            badge.type = Image.Type.Sliced;
+            badge.raycastTarget = false;
+            UIFactory.CenterText(badge.transform, "No", "序 章", 28, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, 14f), new Vector2(140f, 36f), font, false, FontStyle.Bold);
+            UIFactory.CenterText(badge.transform, "NoSub", "PROLOGUE", 14, Palette.InkSoft, TextAnchor.MiddleCenter, new Vector2(0f, -18f), new Vector2(140f, 22f), font);
+            UIFactory.CenterText(card.transform, "Name", "坠入山海", 36, Palette.GoldLight, TextAnchor.MiddleLeft, new Vector2(-150f, 44f), new Vector2(440f, 48f), font, false, FontStyle.Bold);
+            UIFactory.CenterText(card.transform, "Desc", "雨夜旧书铺，翻开无字古册，坠入《山海经录》的招摇村。\n书灵云笺引你成为录师，把散落的名字一一录回。", 21, Palette.ParchmentLight, TextAnchor.UpperLeft,
+                new Vector2(-32f, -34f), new Vector2(620f, 66f), font, false, FontStyle.Normal, 1.25f);
+            UIFactory.Button(card.transform, "ReplayButton", "回 看", new Vector2(180f, 60f), new Vector2(0.5f, 0.5f), new Vector2(400f, 0f), font, 28, Palette.White, () =>
+            {
+                if (map != null) map.ReplayPrologue();
+            }, true, true);
+
+            var card2 = UIFactory.CenterImage(page.transform, "ComingCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), new Color(0.85f, 0.85f, 0.85f, 0.7f),
+                new Vector2(0f, -60f), new Vector2(1080f, 120f));
+            card2.type = Image.Type.Sliced;
+            card2.raycastTarget = false;
+            UIFactory.CenterText(card2.transform, "Next", "后续章节（卷一 · 南山经其余山野）尚在整理中，敬请期待。", 24, Palette.WithAlpha(Palette.ParchmentLight, 0.7f), TextAnchor.MiddleCenter,
+                new Vector2(0f, 0f), new Vector2(980f, 80f), font);
+            UIFactory.CenterText(page.transform, "ChapterHint", "章节回看放在手札里，暂停菜单只保留继续、重置存档与退出。", 21, Palette.InkSoft, TextAnchor.MiddleCenter,
+                new Vector2(0f, -200f), new Vector2(1000f, 32f), font);
+        }
+    }
+}

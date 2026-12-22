@@ -1,0 +1,38 @@
+# ===== Unity 自动生成的目录（体积大、可自动重建，不进仓库）=====
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]serSettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# ===== Visual Studio 缓存与 Unity 自动生成的工程文件 =====
+/.vs/
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.tmp
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# ===== 第三方纸纹理包（557MB，游戏场景没用到；其中 PSD 源文件单个 278MB，超过 GitHub 100MB 上限会被拒收）=====
+/Assets/Jovial Games/
+/Assets/Jovial Games.meta
+
+# ===== Python 缓存 =====
+__pycache__/
+*.pyc
+
+# ===== 系统文件 =====
+Thumbs.db
+.DS_Store
