@@ -55,6 +55,7 @@ namespace Shanhai
             ("FRG_MIGU", 90), ("FRG_ZHUYU", 70), ("FRG_YAOCAO", 160), ("FRG_ZHUCAO", 260),
             ("MAT_QINGQIU_STONE", 20), ("MIN_COPPER", 25), ("MAT_QINGTAN", 24),
             ("MIN_GEODE", 160), ("CURI_BRUSH", 420),
+            ("SD_ZHUYU", 180), ("SD_YAO", 260), ("SD_ZHU", 360), ("SD_SHATANG", 220),
         };
 
         static readonly string[] CurioRandomPool =
@@ -137,6 +138,7 @@ namespace Shanhai
                     Goods(s, "SD_CORN", 180); Goods(s, "SD_TOMATO", 120); Goods(s, "SD_PUMPKIN", 150);
                     Goods(s, "SD_STRAWBERRY", 240); Goods(s, "SD_WHEAT", 120); Goods(s, "SD_SUNFLOWER", 210);
                     Goods(s, "SD_BLUEBERRY", 270);
+                    Goods(s, "TOOL_ROD", 320);
                     s.services.Add(ShopFacility.Backpack);
                     break;
                 case "smith":

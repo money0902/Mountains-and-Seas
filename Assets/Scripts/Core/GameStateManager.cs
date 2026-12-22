@@ -21,6 +21,17 @@ namespace Shanhai
         public bool watered;
         public string seedId;
         public int stage;      // 0 空 / 1 幼苗 / 2 成株 / 3 成熟
+        // ---------- v6（A2 农田深化）----------
+        public int growDays;   // 已生长的有效天数（浇水并过夜才 +1）
+        public int season = -1; // 种下时的季节（0 春 / 1 夏 / 2 秋 / 3 冬；-1 未记录）
+        public bool withered;  // 换季不适宜的作物会枯萎
+    }
+
+    [Serializable]
+    public class ChestData
+    {
+        public string id;
+        public SlotData[] slots;
     }
 
     [Serializable]
@@ -69,6 +80,19 @@ namespace Shanhai
         public int[] lastGiftDay = new int[0];
         public int[] giftWeek = new int[0];
         public int[] giftWeekCount = new int[0];
+
+        // ---------- v6（2.1：时钟 / 委托 / 兽栏 / 料理增益 / 矿洞 / 独立木箱）----------
+        public int minutes = 360;
+        public string[] questDone = new string[0];
+        public string[] penBeasts = new string[0];
+        public int penFeedDay;
+        public int penFeedCount;
+        public string foodBuff = "";
+        public int foodBuffUntil;
+        public int mineDay;
+        public int mineDepth = 1;
+        public ChestData[] chests = new ChestData[0];
+        public int nextChestId;
     }
 
     /// <summary>
@@ -84,6 +108,7 @@ namespace Shanhai
         public static GameStateManager Instance { get; private set; }
 
         public const int SlotCapacity = 40;
+        public const int PenSlotCount = 3;
 
         // 分组标题由 Assets/Editor/GameStateManagerEditor.cs 绘制（带中文标签和下拉选择）
         [Tooltip("勾选后：启动时忽略本地存档，直接以本组件 Inspector 里的状态为准。在下面改动任意字段会自动勾上。")]
@@ -112,7 +137,7 @@ namespace Shanhai
 
         // ---------- v2：数值与背包 ----------
         [Header("v2 数值（铜钱 / 体力 / 背包 / 工具）")]
-        public int saveVersion = 5;
+        public int saveVersion = 6;
         public int coins = 500;
         public int energy = 100;
         public int maxEnergy = 100;
@@ -159,6 +184,35 @@ namespace Shanhai
         public int[] giftWeek = new int[15];
         [Tooltip("15 位村民本周已收礼份数（每周上限 2 份）")]
         public int[] giftWeekCount = new int[15];
+
+        // ---------- v6：时钟 / 委托 / 兽栏 / 料理增益 / 矿洞 / 独立木箱 ----------
+        [Header("v6 时钟 / 委托 / 兽栏 / 料理增益 / 矿洞 / 独立木箱")]
+        [Tooltip("当天时刻（分钟）：6:00 = 360；0:00 后疲劳，2:00（1560）强制晕倒")]
+        public int minutes = 360;
+        [Tooltip("已完成的公告栏委托编号（Q<天数>_<序号>）")]
+        public string[] questDone = new string[0];
+        [Tooltip("归庐兽栏里的异兽（最多 3 只，存 BeastService 的 key）")]
+        public string[] penBeasts = new string[0];
+        [Tooltip("兽栏上一次喂食的天数")]
+        public int penFeedDay = 0;
+        [Tooltip("当天已喂食次数（每天上限 3 次，睡一觉重置）")]
+        public int penFeedCount = 0;
+        [Tooltip("当前生效的料理增益（KitchenService 的增益 id；空 = 无）")]
+        public string foodBuff = "";
+        [Tooltip("料理增益到期时刻（绝对分钟 = (day-1)*1440 + minutes）")]
+        public int foodBuffUntil = 0;
+        [Tooltip("矿洞最近一次进入/重置的天数")]
+        public int mineDay = 0;
+        [Tooltip("矿洞当前层数（1–5）")]
+        public int mineDepth = 1;
+        [Tooltip("每只木箱独立的 16 格储物")]
+        public ChestData[] chests = new ChestData[0];
+        [Tooltip("下一只新木箱的编号")]
+        public int nextChestId = 0;
+
+        [NonSerialized]
+        [Tooltip("【开发调试】临时解锁公告栏每日委托（正式版由剧情标记 story_questboard 开启）")]
+        public bool devQuestBoardUnlock = false;
 
         public event Action Changed;
 
@@ -343,6 +397,92 @@ namespace Shanhai
                 if (prevVersion >= 1)
                     Debug.Log("[山海经录] 存档 v" + prevVersion + " → v5 已迁移：气血 " + hp + "/" + maxHp + "，取消卡组与道具卡，改为异兽助战。");
             }
+            // v6：时钟 / 委托 / 兽栏 / 料理增益 / 矿洞 / 独立木箱
+            if (penBeasts == null || penBeasts.Length != PenSlotCount)
+            {
+                var pArr = new string[PenSlotCount];
+                if (penBeasts != null) for (int i = 0; i < penBeasts.Length && i < PenSlotCount; i++) pArr[i] = penBeasts[i] ?? "";
+                for (int i = 0; i < PenSlotCount; i++) if (pArr[i] == null) pArr[i] = "";
+                penBeasts = pArr;
+            }
+            if (questDone == null) questDone = new string[0];
+            if (foodBuff == null) foodBuff = "";
+            if (chests == null) chests = new ChestData[0];
+            if (prevVersion < 6)
+            {
+                minutes = 360;
+                questDone = new string[0];
+                penFeedDay = 0;
+                penFeedCount = 0;
+                foodBuff = "";
+                foodBuffUntil = 0;
+                mineDay = 0;
+                mineDepth = 1;
+                nextChestId = 0;
+                // 旧版唯一木箱 chestSlots → 木箱 #0
+                var list = new List<ChestData>();
+                if (chests.Length > 0) list.AddRange(chests);
+                if (list.Count == 0 || list.TrueForAll(c => c == null || c.id != "CRAFT_CHEST#0"))
+                {
+                    var c0 = new ChestData { id = "CRAFT_CHEST#0", slots = new SlotData[16] };
+                    for (int i = 0; i < 16; i++)
+                    {
+                        var cs = chestSlots != null && i < chestSlots.Length ? chestSlots[i] : null;
+                        c0.slots[i] = new SlotData { id = cs != null ? cs.id : "", count = cs != null ? cs.count : 0 };
+                    }
+                    list.RemoveAll(c => c == null || c.id == "CRAFT_CHEST#0");
+                    list.Insert(0, c0);
+                }
+                chests = list.ToArray();
+                if (prevVersion >= 1)
+                    Debug.Log("[山海经录] 存档 v" + prevVersion + " → v6 已迁移：新增时钟、委托、兽栏、料理增益、矿洞与独立木箱。");
+            }
+            // 木箱列表校验：至少有一只 #0；编号递增；槽位按箱型补齐（普通 16 格 / 雕花 24 格）
+            var chestList = new List<ChestData>();
+            foreach (var c in chests)
+            {
+                if (c == null || string.IsNullOrEmpty(c.id)) continue;
+                int cap = ChestManager.CapacityOf(c.id);
+                if (c.slots == null || c.slots.Length != cap)
+                {
+                    var arr = new SlotData[cap];
+                    if (c.slots != null) for (int i = 0; i < c.slots.Length && i < cap; i++) arr[i] = c.slots[i];
+                    c.slots = arr;
+                }
+                for (int i = 0; i < cap; i++)
+                {
+                    if (c.slots[i] == null) c.slots[i] = new SlotData { id = "", count = 0 };
+                    if (c.slots[i].count <= 0) { c.slots[i].id = ""; c.slots[i].count = 0; }
+                }
+                chestList.Add(c);
+            }
+            if (chestList.Count == 0) chestList.Add(new ChestData { id = "CRAFT_CHEST#0", slots = new SlotData[16] });
+            for (int i = 0; i < 16; i++)
+                if (chestList[0].slots[i] == null) chestList[0].slots[i] = new SlotData { id = "", count = 0 };
+            chests = chestList.ToArray();
+            if (nextChestId < 0) nextChestId = 0;
+            for (int i = 0; i < chests.Length; i++)
+            {
+                int hash = chests[i].id.IndexOf('#');
+                int n;
+                if (hash >= 0 && int.TryParse(chests[i].id.Substring(hash + 1), out n) && n >= nextChestId)
+                    nextChestId = n + 1;
+            }
+            // 旧档背包里的 "CRAFT_CHEST" → 木箱 #0（雕花木箱同理）
+            for (int i = 0; i < SlotCapacity; i++)
+            {
+                var s = slots[i];
+                if (s == null) continue;
+                if (s.id == "CRAFT_CHEST") s.id = "CRAFT_CHEST#0";
+                else if (s.id == "CRAFT_CHEST2") s.id = "CRAFT_CHEST2#0";
+            }
+            if (minutes < 0) minutes = 360;
+            if (minutes > 1560) minutes = 1560;
+            if (mineDay < 0) mineDay = 0;
+            if (mineDepth < 1) mineDepth = 1;
+            if (mineDepth > 5) mineDepth = 5;
+            if (penFeedCount < 0) penFeedCount = 0;
+
             // 特品增益去重与校验
             var pb = new List<string>();
             if (pendingBuffs != null)
@@ -352,7 +492,7 @@ namespace Shanhai
             if (battleWins < 0) battleWins = 0;
             if (battleLosses < 0) battleLosses = 0;
             if (battleFled < 0) battleFled = 0;
-            saveVersion = 5;
+            saveVersion = 6;
             energy = Mathf.Clamp(energy, 0, maxEnergy);
             hp = Mathf.Clamp(hp, 1, maxHp);
             selectedSlot = Mathf.Clamp(selectedSlot, 0, 7);
@@ -460,7 +600,7 @@ namespace Shanhai
         {
             var d = new GameStateData
             {
-                saveVersion = 5,
+                saveVersion = 6,
                 hasSeenIntro = hasSeenIntro,
                 isRegistered = isRegistered,
                 hasCompletedPrologue = hasCompletedPrologue,
@@ -494,8 +634,36 @@ namespace Shanhai
                 pendingBuffs = pendingBuffs ?? new string[0],
                 lastGiftDay = lastGiftDay ?? new int[15],
                 giftWeek = giftWeek ?? new int[15],
-                giftWeekCount = giftWeekCount ?? new int[15]
+                giftWeekCount = giftWeekCount ?? new int[15],
+                minutes = minutes,
+                questDone = questDone ?? new string[0],
+                penBeasts = penBeasts ?? new string[PenSlotCount],
+                penFeedDay = penFeedDay,
+                penFeedCount = penFeedCount,
+                foodBuff = foodBuff ?? "",
+                foodBuffUntil = foodBuffUntil,
+                mineDay = mineDay,
+                mineDepth = mineDepth,
+                chests = new ChestData[0],
+                nextChestId = nextChestId
             };
+            var cds = new List<ChestData>();
+            if (chests != null)
+            {
+                foreach (var c in chests)
+                {
+                    if (c == null) continue;
+                    int cap = ChestManager.CapacityOf(c.id);
+                    var cd = new ChestData { id = c.id, slots = new SlotData[cap] };
+                    for (int i = 0; i < cap; i++)
+                    {
+                        var cs = c.slots != null && i < c.slots.Length ? c.slots[i] : null;
+                        cd.slots[i] = new SlotData { id = cs != null ? cs.id : "", count = cs != null ? cs.count : 0 };
+                    }
+                    cds.Add(cd);
+                }
+            }
+            d.chests = cds.ToArray();
             for (int i = 0; i < 16; i++)
             {
                 var cs = chestSlots != null && i < chestSlots.Length ? chestSlots[i] : null;
@@ -547,6 +715,17 @@ namespace Shanhai
             lastGiftDay = data.lastGiftDay ?? new int[0];
             giftWeek = data.giftWeek ?? new int[0];
             giftWeekCount = data.giftWeekCount ?? new int[0];
+            minutes = data.minutes;
+            questDone = data.questDone ?? new string[0];
+            penBeasts = data.penBeasts ?? new string[0];
+            penFeedDay = data.penFeedDay;
+            penFeedCount = data.penFeedCount;
+            foodBuff = data.foodBuff ?? "";
+            foodBuffUntil = data.foodBuffUntil;
+            mineDay = data.mineDay;
+            mineDepth = data.mineDepth > 0 ? data.mineDepth : 1;
+            chests = data.chests ?? new ChestData[0];
+            nextChestId = data.nextChestId;
             EnsureDefaults();
             InventoryManager.RaiseChanged();
             Changed?.Invoke();
@@ -598,6 +777,17 @@ namespace Shanhai
             lastGiftDay = new int[0];
             giftWeek = new int[0];
             giftWeekCount = new int[0];
+            minutes = 360;
+            questDone = new string[0];
+            penBeasts = new string[0];
+            penFeedDay = 0;
+            penFeedCount = 0;
+            foodBuff = "";
+            foodBuffUntil = 0;
+            mineDay = 0;
+            mineDepth = 1;
+            chests = new ChestData[0];
+            nextChestId = 0;
             EnsureDefaults();
             InventoryManager.RaiseChanged();
             Changed?.Invoke();

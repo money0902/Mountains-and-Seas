@@ -20,7 +20,7 @@ namespace Shanhai.EditorTools
         static readonly string[] OutfitColorNames = { "0 · 靛青", "1 · 朱砂", "2 · 竹青", "3 · 梅紫", "4 · 秋香", "5 · 松绿", "6 · 素白", "7 · 玄墨" };
         static readonly string[] SkinColorNames = { "0 · 白皙", "1 · 小麦", "2 · 蜜色" };
 
-        SerializedProperty useInspectorState, loadSaveOnStart;
+        SerializedProperty useInspectorState, loadSaveOnStart, devQuestBoardUnlock;
         SerializedProperty hasSeenIntro, isRegistered, hasCompletedPrologue;
         SerializedProperty nickname, gender, skin, hairStyle, hairColor, outfitColor;
 
@@ -28,6 +28,7 @@ namespace Shanhai.EditorTools
         {
             useInspectorState = serializedObject.FindProperty("useInspectorState");
             loadSaveOnStart = serializedObject.FindProperty("loadSaveOnStart");
+            devQuestBoardUnlock = serializedObject.FindProperty("devQuestBoardUnlock");
             hasSeenIntro = serializedObject.FindProperty("hasSeenIntro");
             isRegistered = serializedObject.FindProperty("isRegistered");
             hasCompletedPrologue = serializedObject.FindProperty("hasCompletedPrologue");
@@ -51,6 +52,8 @@ namespace Shanhai.EditorTools
                 new GUIContent("以 Inspector 为准", "勾选后：启动时忽略本地存档，直接以本页的勾选/设定为准。\n改动下面任意状态或角色设定时会自动帮你勾上。"));
             EditorGUILayout.PropertyField(loadSaveOnStart,
                 new GUIContent("启动时读取存档", "未勾选「以 Inspector 为准」时，每次 Play 先读取本地存档（若存在）。"));
+            EditorGUILayout.PropertyField(devQuestBoardUnlock,
+                new GUIContent("【调试】临时解锁公告栏每日委托", "勾选后本次运行直接开放临川街心广场的公告栏委托。\n正式进度里默认锁定，需剧情标记 story_questboard（QuestBoardService.UnlockByStory）。"));
 
             bool overrideBefore = useInspectorState.boolValue;
             serializedObject.ApplyModifiedProperties();

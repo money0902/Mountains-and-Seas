@@ -18,6 +18,7 @@ namespace Shanhai
         float busySince;
 
         Text titleText;
+        Text nameText;
         Text identityText;
         Image avatar;
         Text heartsText;
@@ -35,6 +36,13 @@ namespace Shanhai
         {
             "最近村里如何？", "你认识云笺吗？", "有什么想对我说的？"
         };
+
+        static readonly string[] QuickTopicsAhe =
+        {
+            "村里有什么要帮忙的？", "异兽的事", "公告栏怎么用？"
+        };
+
+        readonly List<Button> quickBtns = new List<Button>();
 
         static readonly Dictionary<int, List<ChatMsg>> Histories = new Dictionary<int, List<ChatMsg>>();
 
@@ -64,25 +72,25 @@ namespace Shanhai
                 new Vector2(-432f, -34f), new Vector2(300f, 604f));
             card.type = Image.Type.Sliced;
             card.raycastTarget = false;
-            var slotBg = UIFactory.CenterImage(card.transform, "AvatarBg", PixelArt.Hud("slot"), Color.white, new Vector2(0f, 132f), new Vector2(164f, 192f));
+            var slotBg = UIFactory.CenterImage(card.transform, "AvatarBg", PixelArt.Hud("slot"), Color.white, new Vector2(0f, 118f), new Vector2(236f, 336f));
             slotBg.type = Image.Type.Sliced;
             slotBg.raycastTarget = false;
-            avatar = UIFactory.CenterImage(card.transform, "Avatar", null, Color.white, new Vector2(0f, 136f), new Vector2(128f, 184f));
+            avatar = UIFactory.CenterImage(card.transform, "Avatar", null, Color.white, new Vector2(0f, 118f), new Vector2(224f, 328f));
             avatar.preserveAspect = true;
             avatar.raycastTarget = false;
-            UIFactory.CenterText(card.transform, "Name", "", 38, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 8f), new Vector2(260f, 48f), font, false, FontStyle.Bold);
-            identityText = UIFactory.CenterText(card.transform, "Identity", "", 21, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -34f), new Vector2(270f, 32f), font);
+            nameText = UIFactory.CenterText(card.transform, "Name", "", 34, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -78f), new Vector2(270f, 42f), font, false, FontStyle.Bold);
+            identityText = UIFactory.CenterText(card.transform, "Identity", "", 20, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -110f), new Vector2(270f, 26f), font);
             for (int i = 0; i < 10; i++)
             {
                 var img = UIFactory.CenterImage(card.transform, "Heart" + i, PixelArt.Hud("heart_empty"), Color.white,
-                    new Vector2(-108f + i * 24f, -78f), new Vector2(24f, 22f));
+                    new Vector2(-108f + i * 24f, -142f), new Vector2(24f, 22f));
                 img.raycastTarget = false;
                 heartImgs[i] = img;
             }
-            heartsText = UIFactory.CenterText(card.transform, "Hearts", "", 22, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -114f), new Vector2(270f, 30f), font);
-            statusText = UIFactory.CenterText(card.transform, "Status", "", 21, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -154f), new Vector2(270f, 30f), font);
-            UIFactory.CenterText(card.transform, "NpcHint", "每日首次聊天 +6 好感\n手持礼物时按鼠标右键赠送\n每人每日 1 份 · 每 7 日 2 份", 19, Palette.WithAlpha(Palette.ParchmentLight, 0.78f),
-                TextAnchor.MiddleCenter, new Vector2(0f, -246f), new Vector2(280f, 92f), font, false, FontStyle.Normal, 1.25f);
+            heartsText = UIFactory.CenterText(card.transform, "Hearts", "", 20, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -168f), new Vector2(290f, 26f), font);
+            statusText = UIFactory.CenterText(card.transform, "Status", "", 19, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -196f), new Vector2(292f, 26f), font);
+            UIFactory.CenterText(card.transform, "NpcHint", "每日首次聊天 +6 好感\n手持礼物时按鼠标右键赠送\n每人每日 1 份 · 每 7 日 2 份", 18, Palette.WithAlpha(Palette.ParchmentLight, 0.78f),
+                TextAnchor.MiddleCenter, new Vector2(0f, -248f), new Vector2(284f, 68f), font, false, FontStyle.Normal, 1.18f);
 
             // 右侧对话记录
             var logBg = UIFactory.CenterImage(panel, "LogBg", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
@@ -96,9 +104,10 @@ namespace Shanhai
             // 快捷话题
             for (int i = 0; i < QuickTopics.Length; i++)
             {
-                string topic = QuickTopics[i];
-                var b = UIFactory.Button(panel, "Quick" + i, topic, new Vector2(262f, 48f), new Vector2(0.5f, 0.5f),
-                    new Vector2(168f - 284f + i * 284f, -118f), font, 20, Palette.Ink, () => SendText(topic), false);
+                int qi = i;
+                var b = UIFactory.Button(panel, "Quick" + i, QuickTopics[i], new Vector2(262f, 48f), new Vector2(0.5f, 0.5f),
+                    new Vector2(168f - 284f + i * 284f, -118f), font, 20, Palette.Ink, () => SendText(quickBtns[qi].GetComponentInChildren<Text>().text), false);
+                quickBtns.Add(b);
             }
 
             // 输入行
@@ -128,6 +137,18 @@ namespace Shanhai
             root.gameObject.SetActive(true);
             input.text = "";
             RefreshNpc();
+            // 村长阿禾：交谈时自动结算村长托付里已办妥的阶段
+            if (npcIndex == 0)
+            {
+                var msgs = VillageQuestService.OnTalkToAhe(map, out bool changed);
+                if (msgs != null && msgs.Count > 0)
+                {
+                    var h = History;
+                    foreach (var m in msgs) h.Add(new ChatMsg { role = "assistant", content = m });
+                    RefreshNpc();
+                    while (h.Count > 24) h.RemoveAt(0);
+                }
+            }
             RefreshLog();
             if (map != null) map.OnPanelChanged();
         }
@@ -157,13 +178,20 @@ namespace Shanhai
         {
             var p = VillagerService.Get(npcIndex);
             titleText.text = "与 " + p.name + " 闲谈";
+            nameText.text = p.name;
             identityText.text = p.identity;
-            avatar.sprite = PixelArt.Npc(npcIndex, 0);
+            avatar.sprite = PixelArt.VillagerPortrait(npcIndex);
             avatar.enabled = avatar.sprite != null;
+            var topics = npcIndex == 0 ? QuickTopicsAhe : QuickTopics;
+            for (int i = 0; i < quickBtns.Count; i++)
+            {
+                var lbl = quickBtns[i].GetComponentInChildren<Text>();
+                if (lbl != null) lbl.text = topics[Mathf.Min(i, topics.Length - 1)];
+            }
             int hearts = VillagerService.Hearts(npcIndex);
             for (int i = 0; i < 10; i++)
                 heartImgs[i].sprite = PixelArt.Hud(i < hearts ? "heart_full" : "heart_empty");
-            heartsText.text = "好感 " + VillagerService.Affinity(npcIndex) + " / " + VillagerService.MaxAffinity + "　（" + hearts + " 心）";
+            heartsText.text = "好感 " + VillagerService.Affinity(npcIndex) + " / " + VillagerService.MaxAffinity + " · " + hearts + " 心";
             statusText.text = VillagerService.TalkedToday(npcIndex) ? "今日已聊过" : "今日尚未聊 · 首次聊天 +6 好感";
             statusText.color = VillagerService.TalkedToday(npcIndex) ? Palette.WithAlpha(Palette.ParchmentLight, 0.75f) : Palette.GoldLight;
 
@@ -181,7 +209,21 @@ namespace Shanhai
         {
             var p = VillagerService.Get(npcIndex);
             var h = History;
-            int start = Mathf.Max(0, h.Count - 8);
+            int start = h.Count;
+            int usedH = 0;
+            for (int i = h.Count - 1; i >= 0; i--)
+            {
+                var m = h[i];
+                if (m == null || string.IsNullOrEmpty(m.content)) continue;
+                string who = m.role == "user" ? PlayerName : p.name;
+                int w = who.Length * 24 + 24;
+                foreach (char ch in m.content) w += ch < 128 ? 12 : 24;
+                int lines = Mathf.Max(1, Mathf.CeilToInt(w / 780f));
+                int hpx = lines * 37;
+                if (usedH + hpx > 340 && start < h.Count) break;
+                usedH += hpx;
+                start = i;
+            }
             var sb = new System.Text.StringBuilder();
             for (int i = start; i < h.Count; i++)
             {

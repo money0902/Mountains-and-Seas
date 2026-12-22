@@ -151,6 +151,7 @@ namespace Shanhai
             colors.fadeDuration = 0.08f;
             colors.colorMultiplier = 1f;
             btn.colors = colors;
+            btn.onClick.AddListener(() => AudioService.PlaySfx("sfx_click", 0.7f));
             if (onClick != null) btn.onClick.AddListener(() => onClick());
 
             var textRt = Rect(img.transform, "Label", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);

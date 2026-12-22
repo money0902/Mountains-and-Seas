@@ -556,7 +556,7 @@ namespace Shanhai
             sellIcon.enabled = true;
             sellIcon.sprite = PixelArt.Item(slot.id);
             sellIcon.color = price > 0 ? Color.white : new Color(1f, 1f, 1f, 0.4f);
-            sellName.text = ItemDatabase.DisplayName(def) + "  ×" + slot.count;
+            sellName.text = ItemDatabase.FullName(slot.id) + "  ×" + slot.count;
             sellCategory.text = def.CategoryName;
             sellDesc.text = def.desc;
             if (price > 0)

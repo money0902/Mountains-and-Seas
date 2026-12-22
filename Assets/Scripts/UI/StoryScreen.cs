@@ -9,14 +9,21 @@ namespace Shanhai
 {
     /// <summary>
     /// 序章剧情播放器：读取 Resources/Story/prologue.txt（或 GameBootstrap.storyResource 指定的文本）。
-    /// 对话立绘：npc1~npc6 使用 Resources/Art/Portraits 下的动漫立绘（与地图上的像素小人一一对应），
-    /// 玩家立绘仍是像素小人拼装（只有用 @show player 时才会出现）。
+    /// 对话立绘：npc1~npc6 使用 Resources/Art/Portraits 下的动漫立绘（与地图上的像素小人一一对应）。
+    /// 文游式演出：立绘始终居中放大为半身，下半身藏在对话框后面；主角不显示立绘（只显示名字牌）。
     /// 支持打字机、背景切换、标题、等待与跳过。格式说明见项目根目录《剧情格式说明.md》。
     /// 界面已烘焙在 Main 场景的 UI Canvas 下（StoryScreen 物体，默认隐藏）。
     /// </summary>
     public class StoryScreen : MonoBehaviour
     {
-        enum EntryType { Dialogue, Title, Bg, Show, Hide, Name, Wait, End }
+        enum EntryType { Dialogue, Title, Bg, Show, Hide, Name, Wait, Choice, End }
+
+        class ChoiceOption
+        {
+            public string text = "";
+            public int delta;
+            public int target = -1; // -1 = 不加好感，>=0 = 村民下标
+        }
 
         class Entry
         {
@@ -26,31 +33,27 @@ namespace Shanhai
             public string key = "";
             public string arg = "";
             public float seconds;
+            public List<ChoiceOption> options;
         }
 
         class Portrait
         {
             public string key;
-            public string slot;
             public RectTransform root;
-            public GameObject tagGo;
-            public GameObject shadowGo;
-            public Text tagText;
             public readonly List<Image> layers = new List<Image>();
         }
 
-        const float PortraitW = 224f;
-        const float PortraitH = 336f;
-        const float FeetY = -118f;
         const float TypeSpeed = 36f;
-        const float SlotSpacing = 500f;
 
-        // 动漫立绘：脚底对齐到 -150（对话框上沿之上），高度 660
-        const float AnimeHeight = 660f;
-        const float AnimeBottom = -150f;
+        // 文游式半身立绘：整张图高 1300，顶边贴在屏幕上方（距顶边 36），
+        // 对话框顶边在 -165，因此人物只露出上半身（约到腰胯），下半身藏在对话框后面。
+        const float AnimeHeight = 1300f;
+        const float AnimeTopGap = 36f;
+
+        const int MaxChoices = 4;
 
         static readonly char[] Separators = { ' ', '\t', '　' };
-        static readonly Color DimColor = new Color(0.52f, 0.50f, 0.56f, 1f);
+        static readonly Color DimColor = new Color(0.34f, 0.33f, 0.40f, 1f);
 
         [Header("界面引用（烘焙时已接好）")]
         [SerializeField] RectTransform root;
@@ -74,6 +77,10 @@ namespace Shanhai
 
         bool advanceRequested, skipRequested, lineActive, lineRevealed;
         bool bound;
+        int choicePicked = -1;
+        string currentSpeakerKey;
+        readonly List<Button> choiceBtns = new List<Button>();
+        readonly List<Text> choiceTexts = new List<Text>();
 
         // ------------------------------------------------------------ 烘焙用：把整套界面搭出来
         public static StoryScreen Build(Transform canvas, Font uiFont, Font storyFont)
@@ -163,6 +170,9 @@ namespace Shanhai
             advanceRequested = false;
             skipRequested = false;
             lineActive = false;
+            choicePicked = -1;
+            currentSpeakerKey = null;
+            for (int c = 0; c < choiceBtns.Count; c++) if (choiceBtns[c] != null) choiceBtns[c].gameObject.SetActive(false);
 
             // 复位画面（场景里保存的是带界面的预览状态）
             if (bgBack != null)
@@ -222,7 +232,7 @@ namespace Shanhai
                         yield return ApplyBg(e.arg);
                         break;
                     case EntryType.Show:
-                        DoShow(e.key, e.arg);
+                        DoShow(e.key);
                         break;
                     case EntryType.Hide:
                         DoHide(e.key);
@@ -234,6 +244,10 @@ namespace Shanhai
                         advanceRequested = false;
                         yield return WaitRealtime(e.seconds);
                         advanceRequested = false;
+                        break;
+                    case EntryType.Choice:
+                        yield return RunChoice(e);
+                        if (skipRequested) ended = true;
                         break;
                     case EntryType.End:
                         ended = true;
@@ -247,6 +261,8 @@ namespace Shanhai
 
             // 收尾：标记序章完成并淡出
             lineActive = false;
+            choicePicked = -1;
+            for (int c = 0; c < choiceBtns.Count; c++) if (choiceBtns[c] != null) choiceBtns[c].gameObject.SetActive(false);
             if (continueHint != null) continueHint.gameObject.SetActive(false);
             state.hasCompletedPrologue = true;
             state.Save();
@@ -330,6 +346,18 @@ namespace Shanhai
                                 Warn(line);
                             break;
                         }
+                        case "choice":
+                        {
+                            var opts = ParseChoices(rest);
+                            if (opts.Count == 0) { Warn(line); break; }
+                            if (opts.Count > MaxChoices)
+                            {
+                                Debug.LogWarning("[山海经录] @choice 选项超过 " + MaxChoices + " 个，已截断: " + line);
+                                opts.RemoveRange(MaxChoices, opts.Count - MaxChoices);
+                            }
+                            entries.Add(new Entry { type = EntryType.Choice, options = opts });
+                            break;
+                        }
                         case "end":
                             entries.Add(new Entry { type = EntryType.End });
                             break;
@@ -362,6 +390,111 @@ namespace Shanhai
 
         static string[] SplitTokens(string s) => s.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
 
+        /// <summary>解析 @choice：选项以 | 分隔，末尾可带 {npc2+4} 表示对应村民好感变化；裸数字只做提示不加好感。</summary>
+        static List<ChoiceOption> ParseChoices(string rest)
+        {
+            var list = new List<ChoiceOption>();
+            if (string.IsNullOrEmpty(rest)) return list;
+            var parts = rest.Split('|');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string seg = parts[i].Trim();
+                if (seg.Length == 0) continue;
+                var opt = new ChoiceOption { text = seg };
+                int lb = seg.LastIndexOf('{');
+                int rb = seg.LastIndexOf('}');
+                if (lb >= 0 && rb > lb && rb == seg.Length - 1)
+                {
+                    string spec = seg.Substring(lb + 1, rb - lb - 1).Trim();
+                    opt.text = seg.Substring(0, lb).Trim();
+                    int sign = spec.IndexOfAny(new[] { '+', '-' });
+                    if (sign >= 0)
+                    {
+                        string prefix = spec.Substring(0, sign).Trim().ToLowerInvariant();
+                        if (int.TryParse(spec.Substring(sign), NumberStyles.Integer, CultureInfo.InvariantCulture, out int delta))
+                            opt.delta = Mathf.Clamp(delta, -15, 15);
+                        if (prefix.StartsWith("npc") && int.TryParse(prefix.Substring(3), out int n) && n >= 1 && n <= VillagerService.Count)
+                            opt.target = n - 1;
+                    }
+                }
+                if (opt.text.Length == 0) continue;
+                list.Add(opt);
+            }
+            return list;
+        }
+
+        void EnsureChoiceUi()
+        {
+            if (choiceBtns.Count > 0 || root == null) return;
+            for (int c = 0; c < MaxChoices; c++)
+            {
+                int ci = c;
+                var cb = UIFactory.Button(root, "Choice" + c, "", new Vector2(1180f, 58f), new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, -226f - c * 66f), AppFonts.UI, 27, Palette.Ink, () => { if (choicePicked < 0) choicePicked = ci; }, false);
+                var lbl = cb.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.alignment = TextAnchor.MiddleLeft;
+                    lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
+                    lbl.verticalOverflow = VerticalWrapMode.Truncate;
+                    lbl.rectTransform.offsetMin = new Vector2(40f, 4f);
+                    lbl.rectTransform.offsetMax = new Vector2(-40f, -4f);
+                }
+                cb.gameObject.SetActive(false);
+                choiceBtns.Add(cb);
+                choiceTexts.Add(lbl);
+            }
+        }
+
+        IEnumerator RunChoice(Entry e)
+        {
+            EnsureChoiceUi();
+            advanceRequested = false;
+            lineActive = false;
+            choicePicked = -1;
+            bodyText.text = "";
+            if (speakerPlate != null) speakerPlate.gameObject.SetActive(false);
+            if (continueHint != null) continueHint.gameObject.SetActive(false);
+            SetActiveSpeaker(null);
+
+            int n = Mathf.Min(e.options.Count, choiceBtns.Count);
+            for (int i = 0; i < choiceBtns.Count; i++)
+            {
+                bool show = i < n;
+                choiceBtns[i].gameObject.SetActive(show);
+                if (show && choiceTexts[i] != null) choiceTexts[i].text = e.options[i].text;
+            }
+
+            while (choicePicked < 0 && !skipRequested) yield return null;
+
+            for (int i = 0; i < choiceBtns.Count; i++) choiceBtns[i].gameObject.SetActive(false);
+            advanceRequested = false;
+            if (skipRequested) yield break;
+
+            var opt = e.options[Mathf.Clamp(choicePicked, 0, e.options.Count - 1)];
+            string fb = "";
+            if (opt.delta != 0 && opt.target >= 0 && opt.target < VillagerService.Count)
+            {
+                int before = VillagerService.Affinity(opt.target);
+                VillagerService.AddAffinity(opt.target, opt.delta);
+                int real = VillagerService.Affinity(opt.target) - before;
+                string nm = VillagerService.Get(opt.target).name;
+                string sign = opt.delta > 0 ? "+" + opt.delta : opt.delta.ToString();
+                fb = "（" + nm + " 好感 " + sign + (real != opt.delta ? "，实际 " + (real >= 0 ? "+" + real : real.ToString()) : "") + "）";
+                if (state != null) state.Save();
+            }
+            bodyText.text = fb;
+            AudioService.PlaySfx("sfx_click", 0.7f);
+            advanceRequested = false;
+            float t = 0f;
+            while (t < 0.9f && !advanceRequested && !skipRequested)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            advanceRequested = false;
+        }
+
         static bool IsNpcKey(string k) => k != null && k.Length == 4 && k.StartsWith("npc") && k[3] >= '1' && k[3] <= '6';
 
         static void Warn(string line) => Debug.LogWarning("[山海经录] 剧情格式有误，已跳过该行: " + line);
@@ -373,101 +506,39 @@ namespace Shanhai
             return names.TryGetValue(key, out var n) ? n : key;
         }
 
-        static float SlotX(string slot)
+        Portrait CreatePortrait(string key)
         {
-            switch (slot)
-            {
-                case "right": return SlotSpacing;
-                case "center": return 0f;
-                default: return -SlotSpacing;
-            }
-        }
-
-        Portrait CreatePortrait(string key, string slot)
-        {
-            float x = SlotX(slot);
-            var p = new Portrait { key = key, slot = slot };
-            float tagY;
-            float shadowWidth;
-
-            if (key == "player")
-            {
-                p.root = UIFactory.CenterRect(portraitsRoot, "Portrait_" + key, new Vector2(x, FeetY + PortraitH * 0.5f), new Vector2(PortraitW, PortraitH));
-                AddLayer(p, "Body", PixelArt.Body(state.gender, state.skin, 0, 0));
-                AddLayer(p, "Outfit", PixelArt.Outfit(state.gender, state.outfitColor, 0, 0));
-                AddLayer(p, "Hair", PixelArt.Hair(state.hairStyle, state.hairColor, 0));
-                tagY = FeetY + PortraitH + 36f;
-                shadowWidth = 200f;
-            }
-            else
-            {
-                // NPC 对话立绘：直接用动漫立绘（Resources/Art/Portraits/npcN）
-                int index = int.Parse(key.Substring(3)) - 1;
-                var sprite = Resources.Load<Sprite>("Art/Portraits/npc" + (index + 1));
-                if (sprite == null) Debug.LogWarning("[山海经录] 找不到立绘: Resources/Art/Portraits/npc" + (index + 1));
-                float aspect = (sprite != null && sprite.rect.height > 0f) ? sprite.rect.width / sprite.rect.height : 0.62f;
-                float w = AnimeHeight * aspect;
-                p.root = UIFactory.CenterRect(portraitsRoot, "Portrait_" + key,
-                    new Vector2(x, AnimeBottom + AnimeHeight * 0.5f), new Vector2(w, AnimeHeight));
-                AddLayer(p, "Anime", sprite);
-                if (p.layers.Count > 0) p.layers[0].preserveAspect = true;
-                tagY = AnimeBottom + 18f;
-                shadowWidth = 300f;
-            }
-
-            var shadow = UIFactory.CenterImage(portraitsRoot, "PortraitShadow_" + key, PixelArt.UI("ink_circle"),
-                new Color(0.10f, 0.08f, 0.06f, 0.26f), new Vector2(x, key == "player" ? FeetY + 2f : AnimeBottom + 16f), new Vector2(shadowWidth, 36f));
-            p.shadowGo = shadow.gameObject;
-
-            var tag = UIFactory.Image(portraitsRoot, "PortraitTag_" + key, UIFactory.Sliced("UI/name_plate", new Vector4(10, 10, 10, 10)),
-                Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(x, tagY), new Vector2(230f, 46f));
-            tag.type = Image.Type.Sliced;
-            tag.raycastTarget = false;
-            p.tagGo = tag.gameObject;
-            p.tagText = UIFactory.StretchText(tag.transform, "TagText", DisplayName(key), 26, Palette.GoldLight,
-                TextAnchor.MiddleCenter, AppFonts.UI, new Vector4(12f, 1f, 12f, 1f), false, FontStyle.Bold);
-            p.tagText.resizeTextForBestFit = true;
-            p.tagText.resizeTextMinSize = 16;
-            p.tagText.resizeTextMaxSize = 26;
-
-            foreach (var img in p.layers)
-            {
-                img.color = DimColor;
-                img.raycastTarget = false;
-            }
-            return p;
-        }
-
-        void AddLayer(Portrait p, string name, Sprite sprite)
-        {
-            var img = UIFactory.FullImage(p.root, name, sprite, Color.white);
+            // NPC 对话立绘：直接用动漫立绘（Resources/Art/Portraits/npcN）
+            int index = int.Parse(key.Substring(3)) - 1;
+            var sprite = Resources.Load<Sprite>("Art/Portraits/npc" + (index + 1));
+            if (sprite == null) Debug.LogWarning("[山海经录] 找不到立绘: Resources/Art/Portraits/npc" + (index + 1));
+            float aspect = (sprite != null && sprite.rect.height > 0f) ? sprite.rect.width / sprite.rect.height : 0.667f;
+            if (aspect <= 0f) aspect = 0.667f;
+            float w = AnimeHeight * aspect;
+            var p = new Portrait { key = key };
+            p.root = UIFactory.Rect(portraitsRoot, "Portrait_" + key, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0.5f, 1f), new Vector2(0f, -AnimeTopGap), new Vector2(w, AnimeHeight));
+            var img = UIFactory.FullImage(p.root, "Anime", sprite, DimColor);
             img.raycastTarget = false;
+            img.preserveAspect = true;
             p.layers.Add(img);
+            return p;
         }
 
         void RemovePortrait(string key)
         {
             if (string.IsNullOrEmpty(key) || !portraits.TryGetValue(key, out var p)) return;
             if (p.root != null) Destroy(p.root.gameObject);
-            if (p.tagGo != null) Destroy(p.tagGo);
-            if (p.shadowGo != null) Destroy(p.shadowGo);
             portraits.Remove(key);
         }
 
-        void DoShow(string key, string slot)
+        void DoShow(string key)
         {
-            if (portraits.TryGetValue(key, out var existing) && existing.slot == slot) return;
-
-            string occupant = null;
-            foreach (var kv in portraits)
-            {
-                if (kv.Value.slot == slot) { occupant = kv.Key; break; }
-            }
-            if (occupant != null) RemovePortrait(occupant);
-            if (portraits.ContainsKey(key)) RemovePortrait(key);
-
-            portraits[key] = CreatePortrait(key, slot);
+            // 主角不显示立绘；文游式舞台一次只站一位角色，新角色直接替换旧角色（位置参数已弃用）
+            if (key == "player" || portraits.ContainsKey(key)) return;
+            foreach (var k in new List<string>(portraits.Keys)) RemovePortrait(k);
+            portraits[key] = CreatePortrait(key);
+            SetActiveSpeaker(currentSpeakerKey);
         }
 
         void DoHide(string key)
@@ -480,17 +551,19 @@ namespace Shanhai
             {
                 RemovePortrait(key);
             }
+            SetActiveSpeaker(currentSpeakerKey);
         }
 
         void SetActiveSpeaker(string activeKey)
         {
+            currentSpeakerKey = activeKey;
             foreach (var kv in portraits)
             {
                 var p = kv.Value;
                 bool active = activeKey != null && kv.Key == activeKey;
                 var c = active ? Color.white : DimColor;
                 foreach (var img in p.layers) img.color = c;
-                p.root.localScale = Vector3.one * (active ? 1f : 0.95f);
+                p.root.localScale = Vector3.one * (active ? 1.02f : 0.96f);
             }
         }
 
@@ -513,8 +586,6 @@ namespace Shanhai
         {
             if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(display)) return;
             names[key] = display;
-            foreach (var kv in portraits)
-                if (kv.Value.tagText != null) kv.Value.tagText.text = DisplayName(kv.Key);
         }
 
         static Sprite BgSprite(string name)

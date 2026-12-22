@@ -23,6 +23,17 @@ namespace Shanhai
         public Vector2 offset = Vector2.zero;
 
         Camera cam;
+        float shakeAmp, shakeDur, shakeTime;
+
+        /// <summary>镜头震动（只有画面晃动，不会推动小人）。amplitude 单位是世界格，duration 秒。</summary>
+        public void Shake(float amplitude, float duration)
+        {
+            float remain = shakeDur > 0f ? shakeAmp * Mathf.Clamp01(1f - shakeTime / shakeDur) : 0f;
+            if (amplitude < remain) return;
+            shakeAmp = amplitude;
+            shakeDur = Mathf.Max(0.01f, duration);
+            shakeTime = 0f;
+        }
 
         public float OrthoSize
         {
@@ -49,6 +60,7 @@ namespace Shanhai
         /// <summary>立刻把镜头对准目标（切场景后调用，避免镜头从旧位置飞过来）。</summary>
         public void Snap()
         {
+            shakeTime = shakeDur;
             if (target == null) return;
             transform.position = ClampPosition(target.position);
         }
@@ -70,17 +82,23 @@ namespace Shanhai
         {
             if (target == null) return;
             Vector3 desired = ClampPosition(target.position);
+            Vector3 pos = desired;
             if (smooth > 0f)
             {
                 float k = 1f - Mathf.Exp(-smooth * Time.deltaTime);
                 Vector3 cur = transform.position;
                 cur = Vector3.Lerp(new Vector3(cur.x, cur.y, -10f), desired, k);
-                transform.position = new Vector3(cur.x, cur.y, -10f);
+                pos = new Vector3(cur.x, cur.y, -10f);
             }
-            else
+            if (shakeTime < shakeDur)
             {
-                transform.position = desired;
+                shakeTime += Time.deltaTime;
+                float k = 1f - Mathf.Clamp01(shakeTime / shakeDur);
+                Vector2 off = Random.insideUnitCircle * (shakeAmp * k);
+                pos.x += off.x;
+                pos.y += off.y;
             }
+            transform.position = pos;
         }
     }
 }

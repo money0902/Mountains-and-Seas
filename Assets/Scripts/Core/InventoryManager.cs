@@ -48,6 +48,14 @@ namespace Shanhai
             return s == null || string.IsNullOrEmpty(s.id) || s.count <= 0;
         }
 
+        /// <summary>查询某格是否算作 id：带 |质量 或 #实例 后缀的精确匹配；纯基础编号匹配所有品质。</summary>
+        public static bool Matches(string slotId, string query)
+        {
+            if (string.IsNullOrEmpty(slotId) || string.IsNullOrEmpty(query)) return false;
+            if (query.IndexOfAny(ItemDatabase.SuffixChars) >= 0) return slotId == query;
+            return ItemDatabase.BaseId(slotId) == query;
+        }
+
         public static int CountOf(string id)
         {
             if (string.IsNullOrEmpty(id)) return 0;
@@ -55,8 +63,40 @@ namespace Shanhai
             var arr = State.slots;
             int cap = Capacity;
             for (int i = 0; i < cap; i++)
-                if (arr[i] != null && arr[i].id == id && arr[i].count > 0) total += arr[i].count;
+                if (arr[i] != null && Matches(arr[i].id, id) && arr[i].count > 0) total += arr[i].count;
             return total;
+        }
+
+        /// <summary>按条件统计（祭典「任意作物」等模糊提交用）。</summary>
+        public static int CountWhere(Func<SlotData, bool> pred)
+        {
+            int total = 0;
+            var arr = State.slots;
+            int cap = Capacity;
+            for (int i = 0; i < cap; i++)
+                if (arr[i] != null && arr[i].count > 0 && !string.IsNullOrEmpty(arr[i].id) && pred(arr[i])) total += arr[i].count;
+            return total;
+        }
+
+        /// <summary>按条件扣除至多 count 件（优先普通品质、后扣品质高的），返回实际扣除数量。</summary>
+        public static int RemoveWhere(Func<SlotData, bool> pred, int count)
+        {
+            var arr = State.slots;
+            int cap = Capacity, removed = 0;
+            for (int q = 0; q <= 2 && removed < count; q++)
+            {
+                for (int i = cap - 1; i >= 0 && removed < count; i--)
+                {
+                    var s = arr[i];
+                    if (s == null || string.IsNullOrEmpty(s.id) || s.count <= 0) continue;
+                    if (!pred(s) || ItemDatabase.QualityOf(s.id) != q) continue;
+                    int take = Mathf.Min(s.count, count - removed);
+                    s.count -= take; removed += take;
+                    if (s.count <= 0) { s.id = ""; s.count = 0; }
+                }
+            }
+            if (removed > 0) OnChanged?.Invoke();
+            return removed;
         }
 
         /// <summary>检查能否把 count 个 id 全部放入背包（现有堆叠 + 空位）。</summary>
@@ -127,7 +167,7 @@ namespace Shanhai
                 s.count = move;
                 left -= move;
             }
-            SetFlag("col_" + id);
+            SetFlag("col_" + ItemDatabase.BaseId(id));
             OnChanged?.Invoke();
             return true;
         }
@@ -147,7 +187,7 @@ namespace Shanhai
             }
             // 逐个检查（用临时副本模拟）
             if (!CanAddMany(merged)) return false;
-            foreach (var d in merged) { AddInternal(d.id, d.count); SetFlag("col_" + d.id); }
+            foreach (var d in merged) { AddInternal(d.id, d.count); SetFlag("col_" + ItemDatabase.BaseId(d.id)); }
             OnChanged?.Invoke();
             return true;
         }
@@ -217,23 +257,27 @@ namespace Shanhai
             }
         }
 
-        /// <summary>扣除 count 个 id（优先从后往前扣）。</summary>
+        /// <summary>扣除 count 个 id（基础编号会优先扣普通品质，再扣高品质；从后往前扣）。</summary>
         public static bool Remove(string id, int count)
         {
             if (count <= 0) return true;
             if (CountOf(id) < count) return false;
             var arr = State.slots;
             int cap = Capacity, left = count;
-            for (int i = cap - 1; i >= 0 && left > 0; i--)
+            for (int q = 0; q <= 2 && left > 0; q++)
             {
-                var s = arr[i];
-                if (s == null || s.id != id || s.count <= 0) continue;
-                int take = Mathf.Min(s.count, left);
-                s.count -= take; left -= take;
-                if (s.count <= 0) { s.id = ""; s.count = 0; }
+                for (int i = cap - 1; i >= 0 && left > 0; i--)
+                {
+                    var s = arr[i];
+                    if (s == null || s.count <= 0 || !Matches(s.id, id)) continue;
+                    if (ItemDatabase.QualityOf(s.id) != q) continue;
+                    int take = Mathf.Min(s.count, left);
+                    s.count -= take; left -= take;
+                    if (s.count <= 0) { s.id = ""; s.count = 0; }
+                }
             }
             OnChanged?.Invoke();
-            return true;
+            return left <= 0;
         }
 
         public static void RemoveAt(int index, int count)
@@ -251,7 +295,7 @@ namespace Shanhai
             var s = State.slots[index];
             if (s == null) { s = new SlotData(); State.slots[index] = s; }
             if (string.IsNullOrEmpty(id) || count <= 0) { s.id = ""; s.count = 0; }
-            else { s.id = id; s.count = count; SetFlag("col_" + id); }
+            else { s.id = id; s.count = count; SetFlag("col_" + ItemDatabase.BaseId(id)); }
             OnChanged?.Invoke();
         }
 
@@ -329,7 +373,11 @@ namespace Shanhai
                 int ca = a != null ? (int)a.category : 99, cb = b != null ? (int)b.category : 99;
                 if (ca != cb) return ca.CompareTo(cb);
                 string na = a != null ? a.name : x.id, nb = b != null ? b.name : y.id;
-                return string.CompareOrdinal(na, nb);
+                int cmp = string.CompareOrdinal(na, nb);
+                if (cmp != 0) return cmp;
+                int qa = ItemDatabase.QualityOf(x.id), qb = ItemDatabase.QualityOf(y.id);
+                if (qa != qb) return qb.CompareTo(qa);
+                return string.CompareOrdinal(x.id, y.id);
             });
             for (int i = 0; i < cap; i++)
                 arr[i] = i < stacks.Count ? stacks[i] : new SlotData { id = "", count = 0 };

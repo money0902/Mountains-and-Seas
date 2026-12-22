@@ -15,7 +15,7 @@ namespace Shanhai
             { "FRG_ZHUYU", 26 }, { "FRG_MIGU", 30 }, { "MAT_YPEI", 38 }, { "MAT_CASSIA", 24 }, { "MAT_GUANYU", 32 },
             // 消耗品
             { "CONS_BREAD", 12 }, { "CONS_SPRING", 8 }, { "CONS_PINCHA", 22 }, { "CONS_CHIZHI", 28 },
-            { "CONS_HUANSHEN", 35 }, { "CONS_XINGXINGGUO", 16 },
+            { "CONS_HUANSHEN", 35 }, { "CONS_XINGXINGGUO", 16 }, { "CONS_BAIYUTAO", 24 },
             // 料理
             { "FD_ZHOU", 20 }, { "FD_GAO", 22 }, { "FD_TANG", 19 }, { "FD_SOUP", 24 }, { "FD_STEW", 26 },
             { "FD_SASHIMI", 34 }, { "FD_FERN", 18 }, { "FD_PIE", 15 },
@@ -53,7 +53,7 @@ namespace Shanhai
             if (def == null || string.IsNullOrEmpty(def.id)) return false;
             if (def.IsTool || def.IsQuest) return false;
             if (def.category == ItemCategory.Seed) return false;
-            if (def.id == "CRAFT_CHEST") return false;
+            if (ItemDatabase.BaseId(def.id) == "CRAFT_CHEST") return false;
             return true;
         }
 
@@ -62,10 +62,17 @@ namespace Shanhai
         public static int BaseValue(string itemId)
         {
             if (string.IsNullOrEmpty(itemId)) return 0;
-            if (Values.TryGetValue(itemId, out int v)) return v;
-            var def = ItemDatabase.Find(itemId);
-            if (def == null) return 2;
-            return Mathf.Clamp(def.price / 6 + 2, 2, 35);
+            string bid = ItemDatabase.BaseId(itemId);
+            if (!Values.TryGetValue(bid, out int v))
+            {
+                var d = ItemDatabase.Find(bid);
+                v = d == null ? 2 : Mathf.Clamp(d.price / 6 + 2, 2, 35);
+            }
+            // 品质加成（A2）：银星 +25%，金星 +50%
+            int q = ItemDatabase.QualityOf(itemId);
+            if (q == 1) v = Mathf.CeilToInt(v * 1.25f);
+            else if (q == 2) v = Mathf.CeilToInt(v * 1.5f);
+            return v;
         }
     }
 }

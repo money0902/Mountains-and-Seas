@@ -208,8 +208,9 @@ namespace Shanhai
             {
                 if (heldIndex >= 0) { heldIndex = -1; Refresh(); return; }
                 var rslot = InventoryManager.GetSlot(index);
-                if (rslot != null && rslot.id == "CRAFT_CHEST")
+                if (rslot != null && !string.IsNullOrEmpty(rslot.id) && rslot.id.StartsWith("CRAFT_CHEST"))
                 {
+                    ChestManager.Open(rslot.id);
                     Close();
                     if (map != null) map.OpenChest();
                     return;
@@ -332,7 +333,7 @@ namespace Shanhai
             if (def == null) return;
             detailIcon.enabled = true;
             detailIcon.sprite = PixelArt.Item(slot.id);
-            detailName.text = ItemDatabase.DisplayName(def) + (slot.count > 1 ? "  ×" + slot.count : "");
+            detailName.text = ItemDatabase.FullName(slot.id) + (slot.count > 1 ? "  ×" + slot.count : "");
             detailCategory.text = def.CategoryName + (IsHotbar(idx) ? "　· 快捷栏第 " + (idx + 1) + " 格" : "");
 
             string desc = def.desc;
@@ -388,7 +389,7 @@ namespace Shanhai
             var slot = InventoryManager.GetSlot(heldIndex);
             if (slot == null || string.IsNullOrEmpty(slot.id)) return "";
             var def = ItemDatabase.Find(slot.id);
-            return "手持：" + (def != null ? ItemDatabase.DisplayName(def) : slot.id) + " ×" + slot.count;
+            return "手持：" + (def != null ? ItemDatabase.FullName(slot.id) : slot.id) + " ×" + slot.count;
         }
     }
 }

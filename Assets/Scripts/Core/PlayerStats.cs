@@ -32,7 +32,7 @@ namespace Shanhai
             set { State.energy = Mathf.Clamp(value, 0, MaxEnergy); OnChanged?.Invoke(); }
         }
 
-        public static int MaxEnergy => State.maxEnergy > 0 ? State.maxEnergy : 100;
+        public static int MaxEnergy => (State.maxEnergy > 0 ? State.maxEnergy : 100) + FoodBuffService.MaxEnergyBonus;
 
         /// <summary>气血（战斗血条，独立于体力，跨战斗保留）。</summary>
         public static int Hp
@@ -97,10 +97,11 @@ namespace Shanhai
             OnChanged?.Invoke();
         }
 
-        /// <summary>工具一次挥击的体力消耗。</summary>
+        /// <summary>工具一次挥击的体力消耗：镰刀 / 水壶 1 点，斧 / 镐 / 锄 2 点；「轻身」增益再 -1（至少 1）。</summary>
         public static int EnergyCost(ToolKind kind)
         {
-            return kind == ToolKind.Scythe ? 1 : 2;
+            int baseCost = (kind == ToolKind.Scythe || kind == ToolKind.Can) ? 1 : 2;
+            return Mathf.Max(1, baseCost - FoodBuffService.EnergyCostReduce);
         }
 
         public static bool SpendEnergy(int cost)
@@ -146,7 +147,7 @@ namespace Shanhai
         public static int ToolDamage(ToolKind kind)
         {
             if (kind == ToolKind.Scythe) return 1;
-            return ToolDamageByTier[ToolTier(kind)];
+            return ToolDamageByTier[ToolTier(kind)] + FoodBuffService.ToolDamageBonus;
         }
 
         public static string ToolName(ToolKind kind)

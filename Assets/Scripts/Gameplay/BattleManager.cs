@@ -171,6 +171,10 @@ namespace Shanhai
                     AddFx(st.playerFx, "buhuo", 2);
                     AddLog(st, "<color=#F2D48E>特品·灌灌羽</color>生效：不惑——命中 +30%、可破闪避、不受目盲（2 回合）。");
                     break;
+                case "guard":
+                    st.shield += 12;
+                    AddLog(st, "<color=#F2D48E>赤铜护心镜</color>生效：护心——开局获得 12 点护盾（共 " + st.shield + "）。");
+                    break;
             }
         }
 

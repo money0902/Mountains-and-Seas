@@ -268,6 +268,12 @@ namespace Shanhai
         IEnumerator ShakeRoutine()
         {
             Vector3 basePos = transform.localPosition;
+            if (col == null) col = GetComponent<Collider2D>();
+            var box = col as BoxCollider2D;
+            var circle = col as CircleCollider2D;
+            Vector2 baseOff = box != null ? box.offset : (circle != null ? circle.offset : Vector2.zero);
+            bool hasOffset = box != null || circle != null;
+            float sx = Mathf.Max(0.0001f, Mathf.Abs(transform.localScale.x));
             float t = 0f;
             const float dur = 0.15f;
             while (t < dur)
@@ -276,9 +282,16 @@ namespace Shanhai
                 float k = 1f - Mathf.Clamp01(t / dur);
                 float off = Mathf.Sin(t * 90f) * 0.07f * k;
                 transform.localPosition = basePos + new Vector3(off, 0f, 0f);
+                // 只晃画面，碰撞箱留在原地，避免把贴着树的角色挤开
+                if (hasOffset)
+                {
+                    Vector2 o = baseOff + new Vector2(-off / sx, 0f);
+                    if (box != null) box.offset = o; else circle.offset = o;
+                }
                 yield return null;
             }
             transform.localPosition = basePos;
+            if (hasOffset) { if (box != null) box.offset = baseOff; else circle.offset = baseOff; }
         }
 
         List<SlotData> RollDrops()
@@ -289,7 +302,7 @@ namespace Shanhai
             {
                 var d = drops[i];
                 if (d == null || string.IsNullOrEmpty(d.id)) continue;
-                if (d.chance < 1f && Random.value > d.chance) continue;
+                if (d.chance < 1f && Random.value > Mathf.Clamp01(d.chance * FoodBuffService.GatherExtraMul)) continue;
                 string id = d.id;
                 if (id == "@ARTIFACT") id = ArtifactPool[Random.Range(0, ArtifactPool.Length)];
                 int c = Random.Range(d.min, d.max + 1);
@@ -304,7 +317,7 @@ namespace Shanhai
         // ------------------------------------------------------------ 采集点（Forage）
         public string RollForageItem()
         {
-            if (!string.IsNullOrEmpty(rareItem) && rareChance > 0f && Random.value < rareChance) return rareItem;
+            if (!string.IsNullOrEmpty(rareItem) && rareChance > 0f && Random.value < Mathf.Clamp01(rareChance * FoodBuffService.GatherExtraMul)) return rareItem;
             if (foragePool != null && foragePool.Length > 0)
                 return foragePool[Random.Range(0, foragePool.Length)];
             if (drops != null && drops.Count > 0) return drops[0].id;

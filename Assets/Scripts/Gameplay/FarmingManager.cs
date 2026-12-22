@@ -4,8 +4,9 @@ using UnityEngine;
 namespace Shanhai
 {
     /// <summary>
-    /// 青禾农场待垦农田：1×1 格。锄头翻地 → 种子播种 → 水壶浇水 → 床铺休息后成长（3 阶段）→ 收获。
-    /// 地块数据存在 GameStateManager.farmTiles（存档 v3），贴图运行时在同场景生成。
+    /// 青禾农场待垦农田：1×1 格。锄头翻地 → 种子播种 → 水壶浇水 → 床铺休息后成长 → 收获。
+    /// A2：每种作物有独立生长天数与适宜季节；换季不适宜的作物枯萎；草莓 / 番茄 / 蓝莓可多次复收；收获掷品质（普通 / 银星 / 金星）。
+    /// 地块数据存在 GameStateManager.farmTiles（存档 v6），贴图运行时在同场景生成。
     /// </summary>
     public class FarmingManager : MonoBehaviour
     {
@@ -60,6 +61,8 @@ namespace Shanhai
 
         public void Bind(MapController controller) => map = controller;
 
+        static bool IsMature(FarmTileData t, CropDef def) => t != null && def != null && !t.withered && t.growDays >= def.growDays;
+
         void Build()
         {
             state = GameStateManager.EnsureInstance();
@@ -76,6 +79,18 @@ namespace Shanhai
                     if (t == null) continue;
                     if (!InField(t.x, t.y)) continue;
                     if (!t.tilled && (string.IsNullOrEmpty(t.seedId) || t.stage <= 0)) continue;
+                    // 旧档（v5）地块没有 growDays / season：按原来的 stage 折算成生长天数
+                    if (!string.IsNullOrEmpty(t.seedId))
+                    {
+                        var def = CropService.BySeed(t.seedId);
+                        if (def != null)
+                        {
+                            if (t.season < 0) t.season = SeasonWeatherService.SeasonIndex;
+                            if (t.growDays <= 0 && t.stage > 0)
+                                t.growDays = t.stage >= 3 ? def.growDays : Mathf.Max(0, t.stage - 1);
+                            t.stage = CropService.StageOf(def, t.growDays);
+                        }
+                    }
                     tiles[Key(t.x, t.y)] = t;
                 }
             }
@@ -84,7 +99,7 @@ namespace Shanhai
             if (SeasonWeatherService.IsRainy)
             {
                 foreach (var t in tiles.Values)
-                    if (t != null && t.tilled) t.watered = true;
+                    if (t != null && t.tilled && !t.withered) t.watered = true;
             }
 
             // 2. 计算被已有物体（围栏、谷仓、老井、树石等）占住的格子
@@ -145,13 +160,6 @@ namespace Shanhai
             views[k] = v;
         }
 
-        static string SeedKey(string seedId)
-        {
-            if (string.IsNullOrEmpty(seedId)) return "";
-            int i = seedId.IndexOf('_');
-            return i >= 0 ? seedId.Substring(i + 1) : seedId;
-        }
-
         void UpdateView(FarmTileData t)
         {
             if (t == null) return;
@@ -170,12 +178,17 @@ namespace Shanhai
             if (hasCrop)
             {
                 int idx = Mathf.Clamp(t.stage - 1, 0, 2);
-                v.crop.sprite = PixelArt.Load("Pixel/Farm/crop_" + SeedKey(t.seedId) + "_" + idx);
-                v.crop.enabled = v.crop.sprite != null;
+                string key = CropService.SpriteKey(t.seedId);
+                var sp = PixelArt.Load("Pixel/Farm/crop_" + key + "_" + idx);
+                if (sp == null) sp = PixelArt.Load("Pixel/Farm/crop_RADISH_" + idx);
+                v.crop.sprite = sp;
+                v.crop.enabled = sp != null;
+                v.crop.color = t.withered ? new Color(0.58f, 0.46f, 0.34f, 1f) : Color.white;
             }
             else
             {
                 v.crop.enabled = false;
+                v.crop.color = Color.white;
             }
         }
 
@@ -189,15 +202,20 @@ namespace Shanhai
             var sel = string.IsNullOrEmpty(selectedId) ? null : ItemDatabase.Find(selectedId);
             if (t != null && t.tilled)
             {
-                if (!string.IsNullOrEmpty(t.seedId) && t.stage >= 3)
-                {
-                    var crop = ItemDatabase.Find("CRP_" + SeedKey(t.seedId));
-                    return "[F] 收获 " + (crop != null ? crop.name : "作物");
-                }
                 if (!string.IsNullOrEmpty(t.seedId) && t.stage > 0)
-                    return t.watered ? "已浇水 · 等它长大" : "[F] 浇水";
-                if (sel != null && sel.category == ItemCategory.Seed)
-                    return "[F] 播种 " + ItemDatabase.DisplayName(sel);
+                {
+                    var def = CropService.BySeed(t.seedId);
+                    if (t.withered) return "[F] 清理枯株";
+                    if (IsMature(t, def))
+                    {
+                        var crop = ItemDatabase.Find(def.cropId);
+                        return "[F] 收获 " + (crop != null ? crop.name : "作物");
+                    }
+                    if (!t.watered) return "[F] 浇水";
+                    int left = def != null ? Mathf.Max(1, def.growDays - t.growDays) : 1;
+                    return "已浇水 · 还需 " + left + " 天成熟";
+                }
+                if (sel != null && sel.category == ItemCategory.Seed) return "[F] 播种 " + ItemDatabase.DisplayName(sel);
                 return t.watered ? "已浇水" : "[F] 浇水";
             }
             if (sel != null && sel.id == "TOOL_HOE" && !IsBlocked(tt.x, tt.y)) return "[F] 开垦";
@@ -216,12 +234,33 @@ namespace Shanhai
             var t = Get(tt.x, tt.y);
             bool inField = InField(tt.x, tt.y);
 
-            // 1. 收获：成熟作物不挑手持物
-            if (inField && t != null && t.tilled && !string.IsNullOrEmpty(t.seedId) && t.stage >= 3)
+            // 1. 收获 / 清理枯株：不挑手持物
+            if (inField && t != null && t.tilled && !string.IsNullOrEmpty(t.seedId) && t.stage > 0)
             {
-                Harvest(t);
-                didSomething = true;
-                return true;
+                var def = CropService.BySeed(t.seedId);
+                if (t.withered)
+                {
+                    t.seedId = "";
+                    t.stage = 0;
+                    t.growDays = 0;
+                    t.withered = false;
+                    t.season = -1;
+                    t.watered = false;
+                    UpdateView(t);
+                    Sync();
+                    map.RequestSave();
+                    AudioService.PlaySfx("sfx_harvest", 0.7f);
+                    FxService.Debris(map.player.transform.position + (Vector3)(player.FacingDir * 0.9f), new Color(0.6f, 0.48f, 0.3f), 5);
+                    Toast("拔掉了枯萎的作物。");
+                    didSomething = true;
+                    return true;
+                }
+                if (IsMature(t, def))
+                {
+                    Harvest(t, def);
+                    didSomething = true;
+                    return true;
+                }
             }
 
             bool holdingHoe = sel != null && sel.id == "TOOL_HOE";
@@ -232,16 +271,35 @@ namespace Shanhai
             if (holdingHoe)
             {
                 if (!inField) { Toast("这里不是农田，锄不开。"); return true; }
-                if (t != null && t.tilled) { Toast("这块地已经翻好了。"); return true; }
+                if (t != null && t.tilled)
+                {
+                    if (string.IsNullOrEmpty(t.seedId))
+                    {
+                        // 空田再锄一次 → 填平（方便重新规划）
+                        tiles.Remove(Key(tt.x, tt.y));
+                        if (views.TryGetValue(Key(tt.x, tt.y), out var tv) && tv.go != null) Destroy(tv.go);
+                        views.Remove(Key(tt.x, tt.y));
+                        Sync();
+                        map.RequestSave();
+                        AudioService.PlaySfx("sfx_hoe", 0.8f);
+                        didSomething = true;
+                        return true;
+                    }
+                    Toast("这块地已经翻好了。");
+                    return true;
+                }
                 if (IsBlocked(tt.x, tt.y)) { Toast("这块地被东西占着，锄不开。"); return true; }
-                if (PlayerStats.Energy < PlayerStats.EnergyCost(ToolKind.Hoe)) { Toast("太累了，先吃点东西，或回归庐歇一会儿。"); return true; }
-                PlayerStats.SpendEnergy(PlayerStats.EnergyCost(ToolKind.Hoe));
-                var nt = new FarmTileData { x = tt.x, y = tt.y, tilled = true, watered = false, seedId = "", stage = 0 };
+                int cost = PlayerStats.EnergyCost(ToolKind.Hoe);
+                if (PlayerStats.Energy < cost) { Toast("太累了，先吃点东西，或回归庐歇一会儿。"); AudioService.PlaySfx("sfx_error"); return true; }
+                PlayerStats.SpendEnergy(cost);
+                var nt = new FarmTileData { x = tt.x, y = tt.y, tilled = true, watered = false, seedId = "", stage = 0, growDays = 0, season = -1, withered = false };
                 tiles[Key(tt.x, tt.y)] = nt;
                 CreateView(nt);
                 UpdateView(nt);
                 Sync();
                 map.RequestSave();
+                AudioService.PlaySfx("sfx_hoe");
+                FxService.Debris(new Vector3(tt.x + 0.5f, tt.y - 0.5f, 0f), new Color(0.52f, 0.36f, 0.24f), 6);
                 if (player != null) player.HoldFor(0.12f);
                 didSomething = true;
                 return true;
@@ -253,16 +311,29 @@ namespace Shanhai
                 if (!inField) { Toast("种子要种在农场的田里。"); return true; }
                 if (t == null || !t.tilled) { Toast("先用锄头把地翻松，再播种。"); return true; }
                 if (!string.IsNullOrEmpty(t.seedId) && t.stage > 0) { Toast("这块地已经种了东西。"); return true; }
+                var def = CropService.BySeed(selectedId);
+                if (def == null) { Toast("这种种子现在种不出来。"); return true; }
+                int season = SeasonWeatherService.SeasonIndex;
+                if (!CropService.LikesSeason(def, season))
+                {
+                    Toast(def.name + "只适宜在「" + CropService.SeasonListText(def) + "」季种植，现在种下去会枯死。");
+                    AudioService.PlaySfx("sfx_error");
+                    return true;
+                }
                 if (InventoryManager.CountOf(selectedId) <= 0) { Toast("种子用完了。"); return true; }
                 InventoryManager.Remove(selectedId, 1);
-                t.seedId = selectedId;
+                t.seedId = ItemDatabase.BaseId(selectedId);
                 t.stage = 1;
+                t.growDays = 0;
+                t.season = season;
+                t.withered = false;
                 t.watered = false;
                 UpdateView(t);
                 Sync();
                 map.RequestSave();
+                AudioService.PlaySfx("sfx_plant");
                 if (player != null) player.HoldFor(0.12f);
-                Toast("种下了" + ItemDatabase.DisplayName(sel) + "。记得浇水。");
+                Toast("种下了" + def.name + "（" + CropService.GrowthText(def) + "）。记得浇水。");
                 didSomething = true;
                 return true;
             }
@@ -271,60 +342,117 @@ namespace Shanhai
             if (holdingCan)
             {
                 if (!inField || t == null || !t.tilled) { Toast("这里没有需要浇水的地。"); return true; }
+                if (t.withered) { Toast("这株已经枯萎了，浇水也没用。"); return true; }
                 if (t.watered) { Toast("这块地已经浇过水了。"); return true; }
-                if (PlayerStats.Energy < PlayerStats.EnergyCost(ToolKind.Can)) { Toast("太累了，先吃点东西，或回归庐歇一会儿。"); return true; }
-                PlayerStats.SpendEnergy(PlayerStats.EnergyCost(ToolKind.Can));
+                int cost = PlayerStats.EnergyCost(ToolKind.Can);
+                if (PlayerStats.Energy < cost) { Toast("太累了，先吃点东西，或回归庐歇一会儿。"); AudioService.PlaySfx("sfx_error"); return true; }
+                PlayerStats.SpendEnergy(cost);
                 t.watered = true;
                 UpdateView(t);
                 Sync();
                 map.RequestSave();
+                AudioService.PlaySfx("sfx_water");
+                FxService.Debris(new Vector3(tt.x + 0.5f, tt.y - 0.2f, 0f), new Color(0.45f, 0.7f, 0.95f), 6, 0.7f);
                 if (player != null) player.HoldFor(0.12f);
-                Toast(string.IsNullOrEmpty(t.seedId) ? "给这块地浇了水。" : "浇了水，明天休息后就会长大。");
+                Toast(string.IsNullOrEmpty(t.seedId) ? "给这块地浇了水。" : "浇了水，今晚休息后就会长大一点。");
                 didSomething = true;
                 return true;
             }
             return false;
         }
 
-        void Harvest(FarmTileData t)
+        void Harvest(FarmTileData t, CropDef def)
         {
-            string key = SeedKey(t.seedId);
-            string cropId = "CRP_" + key;
-            var cropDef = ItemDatabase.Find(cropId);
+            if (def == null) { Toast("这株作物有点古怪，收不了。"); return; }
             int count = 1 + (Random.value < 0.2f ? 1 : 0);
-            if (!InventoryManager.CanAdd(cropId, count))
+            int q = CropService.RollQuality(def);
+            string itemId = ItemDatabase.WithQuality(def.cropId, q);
+            if (!InventoryManager.CanAdd(itemId, count))
             {
-                // 如果至少能收 1 个就收 1 个，否则提示背包满
-                if (InventoryManager.CanAdd(cropId, 1)) count = 1;
-                else { Toast("背包已满，放不下收获的作物。"); return; }
+                if (q > 0 && InventoryManager.CanAdd(def.cropId, count)) { itemId = def.cropId; q = 0; }
+                else if (InventoryManager.CanAdd(itemId, 1)) count = 1;
+                else { Toast("背包已满，放不下收获的作物。"); AudioService.PlaySfx("sfx_error"); return; }
             }
-            InventoryManager.TryAdd(cropId, count);
-            t.seedId = "";
-            t.stage = 0;
+            InventoryManager.TryAdd(itemId, count);
+            Vector3 wpos = new Vector3(t.x + 0.5f, t.y + 0.1f, 0f);
+            FxService.Debris(wpos, new Color(0.45f, 0.72f, 0.36f), 7);
+            AudioService.PlaySfx("sfx_harvest");
+            if (map.hud != null)
+            {
+                map.hud.ToastItem(itemId, count);
+                map.hud.ShowFloatingText(wpos + Vector3.up * 0.6f, "+" + ItemDatabase.FullName(itemId) + (count > 1 ? " ×" + count : ""),
+                    q == 2 ? new Color(1f, 0.86f, 0.35f) : q == 1 ? new Color(0.85f, 0.9f, 1f) : new Color(0.95f, 0.95f, 0.85f));
+            }
+
+            if (def.regrowDays > 0)
+            {
+                // 复收作物：留下一株，过 regrowDays 天（浇水）再次成熟
+                t.growDays = Mathf.Max(0, def.growDays - def.regrowDays);
+                t.stage = CropService.StageOf(def, t.growDays);
+            }
+            else
+            {
+                t.seedId = "";
+                t.stage = 0;
+                t.growDays = 0;
+                t.withered = false;
+                t.season = -1;
+            }
             t.watered = false;
             UpdateView(t);
             Sync();
             map.RequestSave();
             if (map.player != null) map.player.HoldFor(0.12f);
-            if (map.hud != null) map.hud.ToastItem(cropId, count);
         }
 
-        /// <summary>在归庐床铺休息后调用：当天浇过水的地块成长 +1 阶段（最高 3），随后全部变干；若新的一天是雨天，则所有翻好的地自动浇透。</summary>
+        /// <summary>
+        /// 在归庐床铺休息后调用（此时 state.day 已 +1）：当天浇过水的地块生长进度 +1 天；
+        /// 换季后不适宜的作物枯萎；随后全部变干；若新的一天是雨天，则所有翻好的地自动浇透。
+        /// </summary>
         public void OnRest()
         {
             bool changed = false;
             bool rainToday = SeasonWeatherService.IsRainy;
+            int newSeason = SeasonWeatherService.SeasonIndex;
+            int witheredNow = 0;
             foreach (var t in tiles.Values)
             {
                 if (t == null || !t.tilled) continue;
-                if (!string.IsNullOrEmpty(t.seedId) && t.stage > 0 && t.stage < 3)
+                if (!string.IsNullOrEmpty(t.seedId) && t.stage > 0 && !t.withered)
                 {
-                    if (t.watered) { t.stage++; changed = true; }
+                    var def = CropService.BySeed(t.seedId);
+                    if (def == null || !CropService.LikesSeason(def, newSeason))
+                    {
+                        t.withered = true;
+                        t.watered = false;
+                        witheredNow++;
+                        changed = true;
+                    }
+                    else
+                    {
+                        if (t.watered && t.growDays < def.growDays)
+                        {
+                            t.growDays++;
+                            changed = true;
+                        }
+                        t.stage = CropService.StageOf(def, t.growDays);
+                        if (t.watered) { t.watered = false; changed = true; }
+                    }
                 }
-                if (t.watered) { t.watered = false; changed = true; }
-                if (rainToday) { t.watered = true; changed = true; }
+                else if (t.watered)
+                {
+                    t.watered = false;
+                    changed = true;
+                }
+                if (rainToday && !t.withered)
+                {
+                    if (!t.watered) changed = true;
+                    t.watered = true;
+                }
                 UpdateView(t);
             }
+            if (witheredNow > 0)
+                Toast("换季了，有 " + witheredNow + " 块田的作物因不适宜当季而枯萎了。");
             if (changed)
             {
                 Sync();

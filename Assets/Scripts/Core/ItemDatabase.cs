@@ -5,8 +5,9 @@ namespace Shanhai
 {
     /// <summary>
     /// 物品总表（ScriptableObject）。资源路径：Resources/Data/ItemDatabase。
-    /// 共 130 件：本期可得 77 件，预留 53 件（耕种 / 钓鱼 / 厨房 / 战斗 / 支线）。
+    /// 2.1 起共 140 件（截止当前版本全部可得）：工具 / 材料 / 矿物 / 采集 / 种子与作物 / 渔获 / 料理 / 古物 / 任务物品。
     /// 运行时通过 ItemDatabase.Get() 读取；资源缺失时回退到代码内默认表。
+    /// 物品编号可带后缀：|1 / |2 表示银星 / 金星品质（A2），#n 表示独立木箱实例（D3）。
     /// </summary>
     public class ItemDatabase : ScriptableObject
     {
@@ -25,9 +26,46 @@ namespace Shanhai
             return cached;
         }
 
+        /// <summary>去掉品质 / 实例后缀后的基础编号（CRP_RADISH|2 → CRP_RADISH；CRAFT_CHEST#3 → CRAFT_CHEST）。</summary>
+        public static string BaseId(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return id;
+            int i = id.IndexOfAny(SuffixChars);
+            return i < 0 ? id : id.Substring(0, i);
+        }
+        public static readonly char[] SuffixChars = { '|', '#' };
+
+        /// <summary>品质星级：0 普通 / 1 银星 / 2 金星。</summary>
+        public static int QualityOf(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return 0;
+            int i = id.IndexOf('|');
+            if (i < 0 || i + 1 >= id.Length) return 0;
+            int q;
+            return int.TryParse(id.Substring(i + 1), out q) ? Mathf.Clamp(q, 0, 2) : 0;
+        }
+
+        public static string WithQuality(string baseId, int quality)
+            => quality <= 0 ? baseId : baseId + "|" + Mathf.Clamp(quality, 0, 2);
+
+        public static string QualityWord(int quality) => quality >= 2 ? "金星" : quality == 1 ? "银星" : "";
+
+        /// <summary>带品质前缀的显示名：银星·萝卜 / 金星·萝卜。</summary>
+        public static string FullName(string id)
+        {
+            var def = Find(id);
+            if (def == null) return id;
+            string n = DisplayName(def);
+            int q = QualityOf(id);
+            if (q == 1) return "银星·" + n;
+            if (q == 2) return "金星·" + n;
+            return n;
+        }
+
         public static ItemDef Find(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
+            id = BaseId(id);
             var db = Get();
             if (lookup == null)
             {
@@ -86,7 +124,7 @@ namespace Shanhai
             Add(l, "TOOL_SCYTHE", "镰刀", T, 0, 1, cur, "", 0, false, "割除杂草与蕨丛，获得纤维与少量采集物。");
             Add(l, "TOOL_HOE", "锄头", T, 0, 1, farm, "", 0, false, "把农田里的空地翻松，才能播种。每次耗体力 2 点。");
             Add(l, "TOOL_CAN", "水壶", T, 0, 1, farm, "", 0, false, "给播了种的田块浇水。当天浇过水，休息后作物才会长大。每次耗体力 1 点。");
-            Add(l, "TOOL_ROD", "鱼竿", T, 0, 1, fish, "", 0, false, "钓鱼用的竿子（钓鱼系统开放后可用）。");
+            Add(l, "TOOL_ROD", "鱼竿", T, 0, 1, fish, "", 0, false, "钓鱼用的竿子。在池塘、水泽、溪流边的钓点按 F 垂钓；不同季节、天气与地点出没的鱼不同。");
             Add(l, "WEAPON_SWORD", "桃木剑", W, 0, 1, bat, "", 0, false, "辟邪的桃木剑（战斗系统开放后可用）。");
 
             // ---------------- 基础材料（13）
@@ -110,9 +148,10 @@ namespace Shanhai
 
             // ---------------- 异兽掉落（v0.3）
             Add(l, "CONS_XINGXINGGUO", "狌狌果", K, 18, 99, cur, "herb:1.0,tavern:1.0", 25, false, "狌狌攀枝采来的野果，酸甜多汁，食用恢复 25 气血与体力。");
+            Add(l, "CONS_BAIYUTAO", "白玉桃", K, 60, 99, cur, "herb:1.0,tavern:1.0", 35, false, "白猿栖于堂庭，性喜食桃。此桃莹白如玉，食用恢复 35 气血与体力。");
             Add(l, "MAT_LUSHU_MANE", "鹿蜀鬃", M, 40, 999, cur, "curio:1.0", 0, false, "鹿蜀颈间的一缕鬃毛，赤白相间，光泽如焰。");
             Add(l, "MAT_XUANGUI_SHELL", "旋龟甲", M, 45, 999, cur, "curio:1.0,herb:0.8", 0, false, "旋龟蜕下的甲片，纹如龟裂，叩之清越。");
-            Add(l, "MAT_FOX_TAIL", "九尾狐灵尾", M, 200, 999, bat, "curio:1.0", 0, false, "九尾狐的一缕灵尾，莹莹生光。异兽升阶之材（后续版本开放）。");
+            Add(l, "MAT_FOX_TAIL", "九尾狐灵尾", M, 200, 999, bat, "curio:1.0", 0, false, "九尾狐的一缕灵尾，莹莹生光。可出售、送礼，或留作他用。");
 
             // ---------------- 矿石与宝石（15）
             Add(l, "MIN_COPPER", "赤铜矿", N, 5, 999, cur, "smith:1.0", 0, false, "暗红带锈的铜矿石，可熔炼成赤铜锭。");
@@ -161,14 +200,14 @@ namespace Shanhai
             SeedPair(l, "WHEAT", "小麦", 40, 60, "tavern:1.0", "小麦种子", "小麦", 120);
             SeedPair(l, "SUNFLOWER", "向日葵", 70, 100, "tavern:1.0", "向日葵种子", "向日葵", 210);
             SeedPair(l, "BLUEBERRY", "蓝莓", 90, 150, "tavern:1.0", "蓝莓种子", "蓝莓", 270);
-            Add(l, "SD_ZHUYU", "祝余灵种", S, 80, 999, farm, "", 0, false, "只在博古斋回流柜出售的灵种，可在灵田种出灵祝余（预留）。");
-            Add(l, "CRP_ZHUYU", "灵祝余", C, 150, 999, farm, "tavern:1.0,curio:1.0", 0, false, "灵田里长成的祝余（预留）。");
-            Add(l, "SD_YAO", "瑶草灵种", S, 120, 999, farm, "", 0, false, "瑶草的灵种（预留）。");
-            Add(l, "CRP_YAOCAO", "灵瑶草", C, 240, 999, farm, "curio:1.0,herb:1.0", 0, false, "灵田里长成的瑶草（预留）。");
-            Add(l, "SD_ZHU", "朱草灵种", S, 180, 999, farm, "", 0, false, "朱草的灵种（预留）。");
-            Add(l, "CRP_ZHUCAO", "灵朱草", C, 350, 999, farm, "curio:1.0", 0, false, "灵田里长成的朱草（预留）。");
-            Add(l, "SD_SHATANG", "沙棠灵种", S, 100, 999, farm, "", 0, false, "沙棠的灵种（预留）。");
-            Add(l, "CRP_SHATANG", "灵沙棠", C, 200, 999, farm, "tavern:1.0", 0, false, "灵田里长成的沙棠（预留）。");
+            Add(l, "SD_ZHUYU", "祝余灵种", S, 80, 999, farm, "", 0, false, "博古斋回流柜出售的灵种，可在灵田种出灵祝余（春季，5 日成熟）。");
+            Add(l, "CRP_ZHUYU", "灵祝余", C, 150, 999, farm, "tavern:1.0,curio:1.0", 0, false, "由祝余灵种种出的灵祝余（春季 5 日成熟），可出售、送礼或入菜。");
+            Add(l, "SD_YAO", "瑶草灵种", S, 120, 999, farm, "", 0, false, "博古斋回流柜出售的灵种，可种出瑶草（夏季，6 日成熟）。");
+            Add(l, "CRP_YAOCAO", "灵瑶草", C, 240, 999, farm, "curio:1.0,herb:1.0", 0, false, "由瑶草灵种种出的灵瑶草（夏季 6 日成熟），可出售或送礼。");
+            Add(l, "SD_ZHU", "朱草灵种", S, 180, 999, farm, "", 0, false, "博古斋回流柜出售的灵种，可种出朱草（秋季，7 日成熟）。");
+            Add(l, "CRP_ZHUCAO", "灵朱草", C, 350, 999, farm, "curio:1.0", 0, false, "由朱草灵种种出的灵朱草（秋季 7 日成熟），可出售或送礼。");
+            Add(l, "SD_SHATANG", "沙棠灵种", S, 100, 999, farm, "", 0, false, "博古斋回流柜出售的灵种，可种出沙棠（春夏，5 日成熟）。");
+            Add(l, "CRP_SHATANG", "灵沙棠", C, 200, 999, farm, "tavern:1.0", 0, false, "由沙棠灵种种出的灵沙棠（春夏 5 日成熟），可出售或送礼。");
 
             // ---------------- 渔获（11，预留·钓鱼）
             Add(l, "FSH_CRUCIAN", "鲫鱼", H, 12, 999, fish, "tavern:1.0", 0, false, "农场池塘常见的鲫鱼。");
@@ -189,14 +228,14 @@ namespace Shanhai
             Add(l, "CONS_PINCHA", "薲草茶", K, 120, 99, cur, "tavern:1.0", 80, false, "薲草煎的茶，饮用恢复 80 气血与体力。");
             Add(l, "CONS_CHIZHI", "赤芝露", K, 180, 99, cur, "herb:1.0", 120, false, "回春堂熬制的赤芝露，饮用恢复 120 气血与体力。");
             Add(l, "CONS_HUANSHEN", "还神散", K, 250, 99, cur, "herb:1.0", 0, true, "回春堂的秘制药散，服用后气血与体力回满。");
-            Add(l, "FD_ZHOU", "祝余粥", D, 60, 99, kit, "tavern:1.0", 80, false, "祝余草熬的粥，食用恢复 80 气血与体力（厨房制作，预留）。");
-            Add(l, "FD_GAO", "迷谷糕", D, 70, 99, kit, "tavern:1.0", 70, false, "迷谷枝做的甜糕，食用恢复 70 气血与体力（厨房制作，预留）。");
+            Add(l, "FD_ZHOU", "祝余粥", D, 60, 99, kit, "tavern:1.0", 80, false, "祝余草熬的粥，食用恢复 80 气血与体力。附「轻身」：半天内体力消耗 -1。");
+            Add(l, "FD_GAO", "迷谷糕", D, 70, 99, kit, "tavern:1.0", 70, false, "迷谷枝做的甜糕，食用恢复 70 气血与体力。附「采运」：半天内采集与挖矿掉落几率提升。");
             Add(l, "FD_TANG", "沙棠甜汤", D, 65, 99, cur, "tavern:1.0", 75, false, "沙棠果与野莓煮的甜汤，食用恢复 75 气血与体力。");
-            Add(l, "FD_SOUP", "赤芝山菌汤", D, 110, 99, kit, "tavern:1.0", 130, false, "赤芝与山菌炖的汤，食用恢复 130 气血与体力（厨房制作，预留）。");
-            Add(l, "FD_STEW", "薲草炖鲫", D, 100, 99, kit, "tavern:1.0", 120, false, "薲草炖鲫鱼，食用恢复 120 气血与体力（厨房制作，预留）。");
-            Add(l, "FD_SASHIMI", "文鳐鱼脍", D, 260, 99, kit, "tavern:1.0,curio:1.0", 200, false, "文鳐鱼脍，传说食之已狂；食用恢复 200 气血与体力（厨房制作，预留）。");
+            Add(l, "FD_SOUP", "赤芝山菌汤", D, 110, 99, kit, "tavern:1.0", 130, false, "赤芝与山菌炖的汤，食用恢复 130 气血与体力。附「益气」：半天内体力上限 +20。");
+            Add(l, "FD_STEW", "薲草炖鲫", D, 100, 99, kit, "tavern:1.0", 120, false, "薲草炖鲫鱼，食用恢复 120 气血与体力。附「巧手」：半天内工具威力 +1。");
+            Add(l, "FD_SASHIMI", "文鳐鱼脍", D, 260, 99, kit, "tavern:1.0,curio:1.0", 200, false, "文鳐鱼脍，传说食之已狂；食用恢复 200 气血与体力。附「疾行」：半天内移速 +15%。");
             Add(l, "FD_FERN", "笋炒蕨菜", D, 55, 99, cur, "tavern:1.0", 60, false, "山野家常小炒，食用恢复 60 气血与体力。");
-            Add(l, "FD_PIE", "野莓酥", D, 45, 99, cur, "tavern:1.0", 50, false, "野莓馅的小酥饼，食用恢复 50 气血与体力。");
+            Add(l, "FD_PIE", "野莓酥", D, 45, 99, cur, "tavern:1.0", 50, false, "野莓馅的小酥饼，食用恢复 50 气血与体力。附「手稳」：半天内钓鱼判定区 +25%。");
 
             // ---------------- 山海古物与奇物（16）
             Add(l, "CURI_PAGE", "山海残页", Q, 80, 1, cur, "curio:1.0", 0, false, "不知是哪一卷散落的残页。");
@@ -227,7 +266,24 @@ namespace Shanhai
             Add(l, "QST_NOTEBOOK", "录师手札", X, 0, 1, cur, "", 0, false, "归庐书桌上留下的手札，记着录师的规矩。");
             Add(l, "QST_HOME_KEY", "归庐钥匙", X, 0, 1, cur, "", 0, false, "归庐老宅的黄铜钥匙。");
             Add(l, "QST_BUS_CARD", "临川公交卡", X, 0, 1, cur, "", 0, false, "往返青禾坳与临川市的公交卡。");
-            Add(l, "CRAFT_CHEST", "木箱", M, 0, 99, cur, "", 0, false, "自己打的木箱，可存放 16 格物品；右键使用或选中后按空格打开箱笼。");
+            Add(l, "CRAFT_CHEST", "木箱", M, 0, 1, cur, "", 0, false, "自己打的木箱，每只都有独立的 16 格储物；选中后按空格或右键打开箱笼。");
+
+            // ---------------- v0.4 心事件新物品（15）
+            Add(l, "FD_MAIFAN", "田埂麦饭", D, 85, 99, kit, "tavern:1.0", 70, false, "新麦与土豆、野韭同焖的一锅麦饭，阿禾的做法。食用恢复 70 气血与体力。附「轻身」：半天内体力消耗 -1。");
+            Add(l, "FD_MIGUTEA", "迷谷引路茶", D, 90, 99, kit, "tavern:1.0,herb:1.0", 45, false, "迷谷花枝入山泉煎成的清茶，守林人的老方子。饮用恢复 45 气血与体力。附「疾行」：半天内移速 +15%。");
+            Add(l, "FD_BAMBOO", "山野竹筒饭", D, 95, 99, kit, "tavern:1.0", 65, false, "青竹筒里装新麦与嫩笋焖熟的饭，带着竹香。食用恢复 65 气血与体力。附「采运」：半天内采集与挖矿掉落更多。");
+            Add(l, "FD_TAOSU", "白玉桃酥", D, 110, 99, kit, "tavern:1.0,herb:1.0", 70, false, "以白玉桃肉和面烤成的酥点，入口即化。食用恢复 70 气血与体力。附「益气」：半天内体力上限 +20。");
+            Add(l, "FD_MOONDEW", "青丘月露", D, 160, 99, kit, "tavern:1.0,curio:1.0", 80, false, "瑶草与沙棠果浸山泉，映着青丘月色的一盏。食用恢复 80 气血与体力。附「巧手」：半天内工具威力 +1。");
+            Add(l, "FD_BERRYJELLY", "花圃野莓冻", D, 85, 99, kit, "tavern:1.0", 70, false, "野莓与沙棠果熬成的透亮果冻，阿满的拿手小点。食用恢复 70 气血与体力。附「益气」：半天内体力上限 +20。");
+            Add(l, "FD_BOGUTEA", "博古双芝茶", D, 150, 99, kit, "tavern:1.0,herb:1.0", 75, false, "白芝与薲草同煎的茶汤，博古斋待客之饮。饮用恢复 75 气血与体力。附「采运」：半天内采集与挖矿掉落更多。");
+            Add(l, "FD_CHIZHITANG", "回春赤芝汤", D, 130, 99, kit, "tavern:1.0,herb:1.0", 80, false, "赤芝与嫩笋煨成的清汤，回春堂的温补方。饮用恢复 80 气血与体力。附「益气」：半天内体力上限 +20。");
+            Add(l, "FD_QUANXIAN", "山海全鲜锅", D, 320, 99, kit, "tavern:1.0,curio:1.0", 120, false, "鲫、鲤、河虾与桂枝同沸的一锅全鲜，阿蘅的压轴菜。食用恢复 120 气血与体力。附「手稳」：半天内钓鱼判定区扩大。");
+            Add(l, "FD_FRUITTEA", "老街果片茶", D, 80, 99, kit, "tavern:1.0", 60, false, "沙棠果与野莓切片晒干后泡的果茶，老街坊的家常味。饮用恢复 60 气血与体力。附「轻身」：半天内体力消耗 -1。");
+            Add(l, "FD_STARDRINK", "星果特饮", D, 110, 99, kit, "tavern:1.0,herb:1.0", 65, false, "狌狌果与山泉调成的酸甜饮子，小满的独门配方。饮用恢复 65 气血与体力。附「疾行」：半天内移速 +15%。");
+            Add(l, "FD_GAIWAN", "百果盖碗茶", D, 170, 99, kit, "tavern:1.0", 80, false, "薲草、沙棠、野莓三味配山泉，一盖碗里尝尽山野。饮用恢复 80 气血与体力。附「轻身」：半天内体力消耗 -1。");
+            Add(l, "CONS_FRUITDRY", "拾穗果干包", K, 45, 99, cur, "tavern:1.0,grocery:0.8", 35, false, "野莓与沙棠果晒成的随手果干包，耐久存。食用恢复 35 气血与体力。", true);
+            Add(l, "CONS_GUARD", "赤铜护心镜", K, 100, 20, cur, "", 0, false, "赤铜镜心嵌松脂，镜背刻着一道护心纹。使用后下一场战斗开局获得 12 点护盾（不叠加）。", true);
+            Add(l, "CRAFT_CHEST2", "雕花木箱", M, 0, 1, cur, "", 0, false, "鲁师傅亲手雕的柏木箱，每只都有独立的 24 格储物；选中后按空格或右键打开箱笼。");
 
             // ---------------- 山海经出处（v0.3：引文 + 山系，进手札·山海经页）
             Mark(l, "FRG_ZHUYU", "《南山经》· 招摇之山", "有草焉，其状如韭而青华，其名曰祝余，食之不饥。");
@@ -235,6 +291,7 @@ namespace Shanhai
             Mark(l, "MAT_YPEI", "《南山经》· 招摇之山", "丽麂之水出焉，而西流注于海，其中多育沛，佩之无瘕疾。");
             Mark(l, "MAT_CASSIA", "《南山经》· 招摇之山", "招摇之山，临于西海之上，多桂。");
             Mark(l, "CONS_XINGXINGGUO", "《南山经》· 招摇之山", "有兽焉，其状如禺而白耳，伏行人走，其名曰狌狌，食之善走。");
+            Mark(l, "CONS_BAIYUTAO", "《南山经》· 堂庭之山", "又东三百里，曰堂庭之山，多棪木，多白猿，多水玉，多黄金。");
             Mark(l, "MAT_GUANYU", "《南山经》· 青丘之山", "有鸟焉，其状如鸠，其音若呵，名曰灌灌，佩之不惑。");
             Mark(l, "FSH_CHIRU", "《南山经》· 青丘之山", "英水出焉，南流注于即翼之泽。其中多赤鱬，其状如鱼而人面，其音如鸳鸯，食之不疥。");
             Mark(l, "MIN_AZURITE", "《南山经》· 青丘之山", "青丘之山，其阳多玉，其阴多青雘。");
@@ -245,6 +302,10 @@ namespace Shanhai
             Mark(l, "MAT_XUANGUI_SHELL", "《南山经》· 杻阳之山", "怪水出焉，而东流注于宪翼之水。其中多玄龟，其状如龟而鸟首虺尾，其名曰旋龟，其音如判木，佩之不聋。");
             Mark(l, "MAT_SPIRIT", "《山海经录》· 山野", "山有灵，木有魂。山精者，山之精气所结。");
             Mark(l, "MAT_INK_ESSENCE", "《山海经录》· 书外之物", "蚀影者，自墨中来。墨之所蚀，字迹无存。");
+            Mark(l, "FD_MIGUTEA", "《南山经》· 招摇之山", "有木焉，其状如榖而黑理，其华四照，其名曰迷榖，佩之不迷。");
+            Mark(l, "FD_MOONDEW", "《南山经》· 青丘之山", "有兽焉，其状如狐而九尾，其音如婴儿，能食人，食者不蛊。");
+            Mark(l, "FD_STARDRINK", "《南山经》· 招摇之山", "有兽焉，其状如禺而白耳，伏行人走，其名曰狌狌，食之善走。");
+            Mark(l, "FD_TAOSU", "《南山经》· 堂庭之山", "又东三百里，曰堂庭之山，多棪木，多白猿，多水玉，多黄金。");
 
             return db;
         }
@@ -261,7 +322,7 @@ namespace Shanhai
             string seedName, string cname, int shopPrice)
         {
             Add(l, "SD_" + key, seedName, ItemCategory.Seed, seedPrice, 999, ItemPhase.Farming, "", 0, false,
-                "拾穗杂货有售（" + shopPrice + " 文）。种在翻松的田块里，当天浇水后再休息，两日成熟，可收" + cropName + "。");
+                "拾穗杂货有售（" + shopPrice + " 文）。种在翻松的田块里，当天浇水后再休息才会生长，成熟天数因作物而异，可收" + cropName + "。");
             Add(l, "CRP_" + key, cname, ItemCategory.Crop, cropPrice, 999, ItemPhase.Farming, sell, 0, false,
                 "田里收获的" + cropName + "，可出售或拿去制作料理。");
         }

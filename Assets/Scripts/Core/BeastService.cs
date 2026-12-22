@@ -368,7 +368,7 @@ namespace Shanhai
         public static readonly string[] SpecialtyIds = { "FRG_ZHUYU", "FRG_MIGU", "MAT_YPEI", "MAT_CASSIA", "MAT_GUANYU" };
 
         /// <summary>经文特品食用后在「下一场战斗」生效的增益 id。</summary>
-        public static readonly string[] PendingBuffIds = { "atk", "hitup", "ypei", "buhuo" };
+        public static readonly string[] PendingBuffIds = { "atk", "hitup", "ypei", "buhuo", "guard" };
 
         public static CardDef Card(string key)
         {
@@ -410,6 +410,7 @@ namespace Shanhai
                 case "FRG_MIGU": return "hitup";
                 case "MAT_YPEI": return "ypei";
                 case "MAT_GUANYU": return "buhuo";
+                case "CONS_GUARD": return "guard";
             }
             return "";
         }
@@ -424,6 +425,7 @@ namespace Shanhai
                 case "hitup": return "不迷（命中 +30%、可破闪避，2 回合）";
                 case "ypei": return "育沛加护（开局驱散负面状态，护盾 +8）";
                 case "buhuo": return "不惑（命中 +30%、可破闪避、免疫目盲，2 回合）";
+                case "guard": return "护心（开局护盾 +12）";
             }
             return buffId;
         }
@@ -438,6 +440,7 @@ namespace Shanhai
                 case "MAT_YPEI": return "下一场战斗开局驱散全部负面状态，并获得 8 点护盾。";
                 case "MAT_CASSIA": return "下一场战斗「奋气」：攻击 +2（2 回合）。";
                 case "MAT_GUANYU": return "下一场战斗「不惑」：命中 +30%、可破闪避、免疫目盲（2 回合）。";
+                case "CONS_GUARD": return "下一场战斗开局获得 12 点护盾（不叠加）。";
             }
             return "";
         }
@@ -451,6 +454,7 @@ namespace Shanhai
                 case "MAT_YPEI": return "下场战斗：开局护盾 +8";
                 case "MAT_CASSIA": return "下场战斗：奋气";
                 case "MAT_GUANYU": return "下场战斗：不惑";
+                case "CONS_GUARD": return "下场战斗：开局护盾 +12";
             }
             return "";
         }

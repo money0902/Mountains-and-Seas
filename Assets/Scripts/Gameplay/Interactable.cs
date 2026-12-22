@@ -11,7 +11,15 @@ namespace Shanhai
         Rest,       // 归庐床铺：休息（黑屏 0.8 秒，气血与体力回满，进入下一天，刷新节点与回流柜）
         BookDesk,   // 归庐书桌：翻开《山海经录》→ 前往招摇村
         Chat,       // 村民：按 F 聊天（npcIndex 对应 15 位村民之一）；手持礼物右键可送礼
-        Battle      // 异兽：进入回合战斗（异兽助战 + 挥击；beastKey 对应 BeastService 定义）
+        Battle,     // 异兽：进入回合战斗（异兽助战 + 挥击；beastKey 对应 BeastService 定义）
+        Fishing,    // B1 钓鱼点：arg = 水域标签（farm / forest / lili），title = 钓点名
+        Kitchen,    // B2 灶台：打开做菜面板
+        BeastPen,   // B4 异兽栏：打开归庐养异兽面板
+        QuestBoard, // A4 公告栏：查看每日委托
+        Festival,   // E2 祭典：临川街心小广场，祭典当天出现
+        MineEntrance, // B3 堂庭矿洞入口
+        MineLadder, // 矿洞内：下一层
+        MineExit    // 矿洞内：离开矿洞
     }
 
     /// <summary>
@@ -45,6 +53,10 @@ namespace Shanhai
         [Header("Battle 用")]
         [Tooltip("异兽编号（BeastService.All 的 key，如 shixing / jiuweihu）")]
         public string beastKey = "";
+
+        [Header("Fishing 等用")]
+        [Tooltip("附加参数：钓鱼点传水域标签 farm / forest / lili")]
+        public string arg = "";
 
         [Header("Rest 用")]
         public string restTitle = "归庐 · 休息";
@@ -82,9 +94,15 @@ namespace Shanhai
                     var def = BeastService.Get(beastKey);
                     if (def != null && def.Caught && !def.repeatable) return false;
                 }
+                if (kind == InteractKind.Festival && FestivalService.Today == null) return false;
+                if (kind == InteractKind.MineLadder && MineManager.CurrentDepth >= MineManager.MaxDepth) return false;
                 return true;
             }
         }
+
+        // C2 村民行程：记录烘焙站位（运行时使用，不存盘）
+        [HideInInspector] public bool schedHasBase;
+        [HideInInspector] public Vector3 schedBasePos;
 
         /// <summary>在玩家附近找一个最合适的交互点（距离近、且在面向一侧的优先）。</summary>
         public static Interactable FindNearest(Vector2 pos, Vector2 facing)
@@ -157,6 +175,30 @@ namespace Shanhai
                     break;
                 case InteractKind.Battle:
                     map.OpenBattle(beastKey);
+                    break;
+                case InteractKind.Fishing:
+                    map.StartFishing(arg, title);
+                    break;
+                case InteractKind.Kitchen:
+                    map.OpenKitchen();
+                    break;
+                case InteractKind.BeastPen:
+                    map.OpenBeastPen();
+                    break;
+                case InteractKind.QuestBoard:
+                    map.OpenQuestBoard();
+                    break;
+                case InteractKind.Festival:
+                    map.OpenFestival();
+                    break;
+                case InteractKind.MineEntrance:
+                    map.EnterMine(1);
+                    break;
+                case InteractKind.MineLadder:
+                    map.MineDescend();
+                    break;
+                case InteractKind.MineExit:
+                    map.ExitMine();
                     break;
                 case InteractKind.BookDesk:
                     if (!string.IsNullOrEmpty(grantFlag) && !InventoryManager.HasFlag(grantFlag))

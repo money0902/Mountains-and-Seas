@@ -67,7 +67,17 @@ namespace Shanhai
             return 0;
         }
 
-        public static int SellPrice(string itemId, string shopId) => SellPrice(ItemDatabase.Find(itemId), shopId);
+        /// <summary>按物品编号（可带品质后缀）算收购价：银星 +25%，金星 +50%（向下取整）。</summary>
+        public static int SellPrice(string itemId, string shopId)
+        {
+            var def = ItemDatabase.Find(itemId);
+            int basePrice = SellPrice(def, shopId);
+            if (basePrice <= 0) return 0;
+            int q = ItemDatabase.QualityOf(itemId);
+            if (q == 1) return Mathf.Max(1, Mathf.FloorToInt(basePrice * 1.25f + 0.0001f));
+            if (q == 2) return Mathf.Max(1, Mathf.FloorToInt(basePrice * 1.5f + 0.0001f));
+            return basePrice;
+        }
 
         /// <summary>该店是否收购此物（用于出售页灰显）。</summary>
         public static bool ShopBuys(string shopId, ItemDef def) => SellPrice(def, shopId) > 0;
@@ -100,6 +110,7 @@ namespace Shanhai
                 var stock = State.curioStock;
                 if (stock != null) for (int i = 0; i < stock.Length; i++) if (stock[i] == goods.itemId) { stock[i] = ""; break; }
             }
+            AudioService.PlaySfx("sfx_buy");
             msg = "购入 " + def.name + " ×" + count + "，花费 " + total + " 文。";
             return true;
         }
@@ -112,10 +123,10 @@ namespace Shanhai
             if (slot == null || string.IsNullOrEmpty(slot.id) || slot.count <= 0) { msg = "这个格子里没有东西。"; return false; }
             var def = ItemDatabase.Find(slot.id);
             if (def == null) { msg = "没有这件物品。"; return false; }
-            int price = SellPrice(def, shopId);
+            int price = SellPrice(slot.id, shopId);
             if (price <= 0)
             {
-                msg = def.CanSell ? "本店不收" + def.name + "。" : def.name + " 不能出售。";
+                msg = def.CanSell ? "本店不收" + ItemDatabase.FullName(slot.id) + "。" : ItemDatabase.FullName(slot.id) + " 不能出售。";
                 return false;
             }
             if (count <= 0) { msg = "数量不对。"; return false; }
@@ -123,7 +134,8 @@ namespace Shanhai
             InventoryManager.RemoveAt(slotIndex, count);
             int total = price * count;
             PlayerStats.AddCoins(total);
-            msg = "卖出 " + def.name + " ×" + count + "，得到 " + total + " 文。";
+            AudioService.PlaySfx("sfx_coin");
+            msg = "卖出 " + ItemDatabase.FullName(slot.id) + " ×" + count + "，得到 " + total + " 文。";
             return true;
         }
 
@@ -349,6 +361,12 @@ namespace Shanhai
                 PlayerStats.FullRestore();
                 msg = "服下 " + def.name + "，气血与体力回满。";
             }
+            else if (def.id == "CONS_GUARD")
+            {
+                bool already = PlayerStats.HasPendingBuff("guard");
+                PlayerStats.AddPendingBuff("guard");
+                msg = "佩上 " + def.name + "：" + (already ? "下一场战斗的护盾已刷新" : "下一场战斗开局生效") + "：" + BeastService.SpecialtyBuffName("guard") + "。";
+            }
             else if (BeastService.IsSpecialty(def.id))
             {
                 if (def.energyRestore > 0)
@@ -372,8 +390,16 @@ namespace Shanhai
             {
                 PlayerStats.RestoreEnergy(def.energyRestore);
                 PlayerStats.RestoreHp(def.energyRestore);
-                msg = "食用 " + def.name + "，气血与体力 +" + def.energyRestore + "。";
+                msg = "食用 " + ItemDatabase.FullName(slot.id) + "，气血与体力 +" + def.energyRestore + "。";
             }
+            // B2 料理增益：吃菜附带半天效果
+            string foodBuff = KitchenService.BuffOf(def.id);
+            if (!string.IsNullOrEmpty(foodBuff))
+            {
+                FoodBuffService.Activate(foodBuff);
+                msg += " 获得「" + FoodBuffService.NameOf(foodBuff) + "」：" + FoodBuffService.DescOf(foodBuff) + "（约半天）。";
+            }
+            AudioService.PlaySfx("sfx_eat");
             InventoryManager.RemoveAt(slotIndex, 1);
             return true;
         }

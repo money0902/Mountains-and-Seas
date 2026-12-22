@@ -2,12 +2,12 @@
 # 《山海经录》序章剧本（可直接修改本文件，保存后在 Unity 里重新 Play 即可生效）
 #
 # 台词：每行一句「说话人: 台词」，冒号可用英文 : 或中文 ：
-#   player  → 显示玩家名号并高亮玩家立绘
-#   npc1~6  → 显示 @name 指定的名字并高亮对应 NPC 立绘（npc1~6 的对话立绘是动漫立绘）
+#   player  → 显示玩家名号（主角不显示立绘，台词时 NPC 立绘变暗）
+#   npc1~6  → 显示 @name 指定的名字并高亮对应 NPC 立绘（居中半身像，下半身被对话框挡住）
 #   旁白    → 不显示名字牌
 #   其他名字 → 直接显示该名字
 # 指令：以 @ 开头
-#   @title 标题     @bg paper|night|ink     @show npc1|player [left|center|right]
+#   @title 标题     @bg paper|night|ink     @show npc1
 #   @hide [npc1]    @name npc1 显示名        @wait 秒        @end
 # 注释：以 # 开头。完整说明见项目根目录《剧情格式说明.md》。
 # ============================================================
@@ -21,7 +21,7 @@
 
 @wait 0.8
 @bg night
-@show npc1 center
+@show npc1
 npc1: 唔……你终于醒了。
 npc1: 别怕，我是这卷书里的书灵，名叫云笺。你方才翻开的，正是《山海经录》。
 player: 书……书里？

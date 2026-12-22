@@ -1,0 +1,194 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Shanhai
+{
+    public class PenBeastDef
+    {
+        public string key;
+        public string productId;
+        public int productCount = 1;
+        public string[] feeds;
+        public string note;
+    }
+
+    /// <summary>
+    /// B4 归庐养异兽：最多同时养 3 只已收服的异兽；每天累计可喂食 3 次，
+    /// 每次立刻产出对应产物，睡一觉后次数重置。
+    /// </summary>
+    public static class BeastPenService
+    {
+        public const int MaxFeedsPerDay = 3;
+
+        public static readonly PenBeastDef[] Defs =
+        {
+            new PenBeastDef { key = "shixing", productId = "CONS_XINGXINGGUO",
+                feeds = new[] { "CRP_TOMATO", "FRG_BERRY", "CRP_STRAWBERRY", "FRG_SHATANG" },
+                note = "狌狌爱吃甜果，食毕总留下一枚狌狌果。" },
+            new PenBeastDef { key = "guanguan", productId = "MAT_GUANYU",
+                feeds = new[] { "CRP_CORN", "CRP_WHEAT", "FRG_LEEK", "CRP_GREENS" },
+                note = "灌灌善鸣，饱食后会理下一根灌灌羽。" },
+            new PenBeastDef { key = "chiru", productId = "FSH_CHIRU",
+                feeds = new[] { "FSH_CRUCIAN", "FSH_CARP", "FSH_GRASS", "FSH_SHRIMP", "FSH_HUA" },
+                note = "赤鱬性喜食鱼，喂鱼便会回赠一尾赤鱬。" },
+            new PenBeastDef { key = "baiyuan", productId = "CONS_BAIYUTAO",
+                feeds = new[] { "FRG_SHATANG", "FRG_BERRY", "CRP_STRAWBERRY", "CRP_BLUEBERRY" },
+                note = "白猿栖于堂庭，喜食山果，吃饱便摘一枚白玉桃相赠。" },
+            new PenBeastDef { key = "lushu", productId = "MAT_LUSHU_MANE",
+                feeds = new[] { "CRP_WHEAT", "CRP_CORN", "CRP_GREENS", "FRG_SHOOT" },
+                note = "鹿蜀食些谷蔬，便会留下一缕鬃毛。" },
+            new PenBeastDef { key = "xuangui", productId = "MAT_XUANGUI_SHELL",
+                feeds = new[] { "FSH_CRAB", "FSH_SHRIMP", "FRG_PINCAO", "FRG_LEEK", "FRG_FERN" },
+                note = "旋龟栖于泽畔，食些水产草叶，会蜕下一片龟甲。" },
+            new PenBeastDef { key = "shanjing", productId = "MAT_SPIRIT",
+                feeds = new[] { "MIN_QUARTZ", "MIN_AZURITE", "MIN_MICA", "MAT_QINGQIU_STONE", "MAT_STONE" },
+                note = "山精乃山石精气所化，喂些矿石便凝出一滴山精。" },
+            new PenBeastDef { key = "mojing", productId = "MAT_INK_ESSENCE",
+                feeds = new[] { "FRG_MUSHROOM_B", "FRG_MUSHROOM_R", "FRG_RED_ZHII", "MAT_BAMBOO", "FRG_MIGU" },
+                note = "墨精以菌竹为食，食后吐出一点墨精。" },
+            new PenBeastDef { key = "jiuweihu", productId = "MAT_FOX_TAIL",
+                feeds = new[] { "FD_GAO", "CRP_STRAWBERRY", "CRP_BLUEBERRY", "FRG_YAOCAO", "FRG_ZHUYU" },
+                note = "九尾狐通灵，喂些精细吃食，会留下一缕灵尾。" },
+        };
+
+        static GameStateManager St => GameStateManager.EnsureInstance();
+        public static int SlotCount => GameStateManager.PenSlotCount;
+
+        static void SyncDay(GameStateManager s)
+        {
+            if (s.penFeedDay != s.day) { s.penFeedDay = s.day; s.penFeedCount = 0; }
+        }
+
+        public static PenBeastDef DefOf(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            for (int i = 0; i < Defs.Length; i++) if (Defs[i].key == key) return Defs[i];
+            return null;
+        }
+
+        public static PenBeastDef DefAt(int slot)
+        {
+            var s = St; s.EnsureDefaults();
+            if (s.penBeasts == null || slot < 0 || slot >= s.penBeasts.Length) return null;
+            return DefOf(s.penBeasts[slot]);
+        }
+
+        public static string BeastKeyAt(int slot)
+        {
+            var s = St; s.EnsureDefaults();
+            if (s.penBeasts == null || slot < 0 || slot >= s.penBeasts.Length) return "";
+            return s.penBeasts[slot] ?? "";
+        }
+
+        /// <summary>把某只已收服的异兽放进栏位（key 传空字符串则清空栏位）。</summary>
+        public static bool SetSlot(int slot, string key, out string msg)
+        {
+            msg = "";
+            var s = St; s.EnsureDefaults();
+            if (s.penBeasts == null || slot < 0 || slot >= s.penBeasts.Length) { msg = "没有这个栏位。"; return false; }
+            if (string.IsNullOrEmpty(key))
+            {
+                s.penBeasts[slot] = "";
+                return true;
+            }
+            var beast = BeastService.Get(key);
+            if (beast == null || !beast.Caught) { msg = "尚未收服这只异兽。"; return false; }
+            if (DefOf(key) == null) { msg = beast.name + "性子野，圈养不了。"; return false; }
+            for (int i = 0; i < s.penBeasts.Length; i++)
+                if (i != slot && s.penBeasts[i] == key) { msg = beast.name + "已经在栏里了。"; return false; }
+            s.penBeasts[slot] = key;
+            return true;
+        }
+
+        /// <summary>睡醒换日：喂食次数清零（由 MapController 在 day++ 后调用）。</summary>
+        public static void OnNewDay()
+        {
+            var s = St; s.EnsureDefaults();
+            s.penFeedDay = s.day;
+            s.penFeedCount = 0;
+        }
+
+        public static int FeedCountToday
+        {
+            get { var s = St; s.EnsureDefaults(); SyncDay(s); return Mathf.Clamp(s.penFeedCount, 0, MaxFeedsPerDay); }
+        }
+
+        public static int FeedLeft => Mathf.Max(0, MaxFeedsPerDay - FeedCountToday);
+
+        /// <summary>已收服且可圈养的异兽名字列表（key 列表）。</summary>
+        public static List<string> CaughtBeasts()
+        {
+            var list = new List<string>();
+            for (int i = 0; i < Defs.Length; i++)
+            {
+                var b = BeastService.Get(Defs[i].key);
+                if (b != null && b.Caught) list.Add(Defs[i].key);
+            }
+            return list;
+        }
+
+        /// <summary>行囊里第一件可喂给该异兽的吃食（没有则 null）。</summary>
+        public static string FirstFeedAvailable(PenBeastDef def)
+        {
+            if (def == null || def.feeds == null) return null;
+            for (int i = 0; i < def.feeds.Length; i++)
+                if (InventoryManager.CountOf(def.feeds[i]) > 0) return def.feeds[i];
+            return null;
+        }
+
+        public static string FeedListText(PenBeastDef def)
+        {
+            if (def == null || def.feeds == null) return "";
+            var parts = new List<string>();
+            for (int i = 0; i < def.feeds.Length; i++)
+            {
+                var d = ItemDatabase.Find(def.feeds[i]);
+                parts.Add(d != null ? ItemDatabase.DisplayName(d) : def.feeds[i]);
+            }
+            return string.Join(" / ", parts.ToArray());
+        }
+
+        public static bool CanFeed(int slot, out string reason)
+        {
+            reason = "";
+            var s = St; s.EnsureDefaults();
+            var def = DefAt(slot);
+            if (def == null) { reason = "这个栏位还空着。"; return false; }
+            var beast = BeastService.Get(def.key);
+            if (beast == null || !beast.Caught) { reason = "尚未收服这只异兽。"; return false; }
+            if (FeedLeft <= 0) { reason = "今日已喂食 " + MaxFeedsPerDay + " 次，明日再来吧。"; return false; }
+            if (FirstFeedAvailable(def) == null) { reason = "行囊里没有它能吃的：" + FeedListText(def) + "。"; return false; }
+            if (!InventoryManager.CanAdd(def.productId, def.productCount)) { reason = "行囊已满，放不下" + ProductName(def) + "。"; return false; }
+            return true;
+        }
+
+        public static string ProductName(PenBeastDef def)
+        {
+            if (def == null) return "";
+            var d = ItemDatabase.Find(def.productId);
+            return d != null ? ItemDatabase.DisplayName(d) : def.productId;
+        }
+
+        /// <summary>喂食一次：消耗 1 件吃食，立刻产出对应产物；成功后由调用方保存。</summary>
+        public static bool Feed(int slot, out string msg)
+        {
+            if (!CanFeed(slot, out msg)) return false;
+            var s = St; s.EnsureDefaults();
+            SyncDay(s);
+            var def = DefAt(slot);
+            string feedId = FirstFeedAvailable(def);
+            var beast = BeastService.Get(def.key);
+            InventoryManager.Remove(feedId, 1);
+            InventoryManager.TryAdd(def.productId, def.productCount);
+            s.penFeedCount = Mathf.Clamp(s.penFeedCount + 1, 0, MaxFeedsPerDay);
+            s.penFeedDay = s.day;
+            var fdef = ItemDatabase.Find(feedId);
+            string feedName = fdef != null ? ItemDatabase.FullName(feedId) : feedId;
+            string prodName = ProductName(def);
+            msg = "喂了" + beast.name + "一份「" + feedName + "」，它留下了「" + prodName + "」"
+                + (def.productCount > 1 ? " ×" + def.productCount : "") + "。（今日已喂 " + s.penFeedCount + " / " + MaxFeedsPerDay + "）";
+            AudioService.PlaySfx("sfx_gift");
+            return true;
+        }
+    }
+}

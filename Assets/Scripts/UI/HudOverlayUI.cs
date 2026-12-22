@@ -41,6 +41,28 @@ namespace Shanhai
         Text hpText;
         Text dateText;
         Text coinText;
+        Text clockText;
+        Text buffText;
+        int lastEnergyForWarn = -1;
+
+        // 飘字 / 换日横幅
+        class FloatEntry
+        {
+            public RectTransform rt;
+            public CanvasGroup group;
+            public float born;
+            public Vector2 start;
+        }
+        RectTransform floatRoot;
+        readonly List<FloatEntry> floats = new List<FloatEntry>();
+        GameObject dayBannerGo;
+        CanvasGroup dayBannerGroup;
+        Text dayBannerTitle;
+        Text dayBannerSub;
+        float dayBannerStart = -99f;
+        const float DayBannerDuration = 3.4f;
+        Color weatherBase = new Color(0f, 0f, 0f, 0f);
+        bool weatherIndoor;
 
         // ---------- 天气粒子（程序生成，纯装饰，不挡操作）
         class FxParticle
@@ -74,6 +96,16 @@ namespace Shanhai
         Text noticeText;
         float noticeUntil;
 
+        // 右侧小任务面板（点击打开任务日志）
+        RectTransform trackerRoot;
+        Text trackerTitle;
+        Text trackerObj;
+        Text trackerProgress;
+        Text trackerLine2;
+        Text trackerLine3;
+        string trackerSig = "";
+        float trackerNextRefresh;
+
         Text areaTitle;
         CanvasGroup areaGroup;
         float areaStart = -99f;
@@ -97,11 +129,17 @@ namespace Shanhai
             BuildWeather();
             BuildEnergy();
             BuildCoins();
+            BuildQuestTracker();
             BuildHotbar();
             BuildPrompt();
             BuildToasts();
             BuildNotice();
             BuildAreaTitle();
+            BuildDayBanner();
+            floatRoot = UIFactory.Rect(root, "FloatRoot", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            floatRoot.offsetMin = Vector2.zero;
+            floatRoot.offsetMax = Vector2.zero;
+            floatRoot.SetAsLastSibling();
         }
 
         // ------------------------------------------------------------ 天气（雨丝 / 雷雨 / 飘雪 / 风线）
@@ -175,13 +213,16 @@ namespace Shanhai
 
             if (indoor || holo)
             {
-                weatherTint.color = new Color(0.2f, 0.26f, 0.36f, 0f);
+                weatherBase = new Color(0f, 0f, 0f, 0f);
+                weatherIndoor = true;
+                weatherTint.color = TimeService.PhaseTint(true);
                 SetActive(rainFx, false);
                 SetActive(windFx, false);
                 SetActive(snowFx, false);
                 return;
             }
 
+            weatherIndoor = false;
             bool rain = w == WeatherKind.Rain || w == WeatherKind.Storm;
             bool heavy = w == WeatherKind.Storm;
             bool snow = w == WeatherKind.Snow;
@@ -190,12 +231,13 @@ namespace Shanhai
             // 天色
             switch (w)
             {
-                case WeatherKind.Rain: weatherTint.color = new Color(0.22f, 0.30f, 0.42f, 0.10f); break;
-                case WeatherKind.Storm: weatherTint.color = new Color(0.12f, 0.16f, 0.28f, 0.22f); break;
-                case WeatherKind.Snow: weatherTint.color = new Color(0.78f, 0.84f, 0.92f, 0.08f); break;
-                case WeatherKind.Wind: weatherTint.color = new Color(0.62f, 0.62f, 0.48f, 0.05f); break;
-                default: weatherTint.color = new Color(0.2f, 0.26f, 0.36f, 0f); break;
+                case WeatherKind.Rain: weatherBase = new Color(0.22f, 0.30f, 0.42f, 0.10f); break;
+                case WeatherKind.Storm: weatherBase = new Color(0.12f, 0.16f, 0.28f, 0.22f); break;
+                case WeatherKind.Snow: weatherBase = new Color(0.78f, 0.84f, 0.92f, 0.08f); break;
+                case WeatherKind.Wind: weatherBase = new Color(0.62f, 0.62f, 0.48f, 0.05f); break;
+                default: weatherBase = new Color(0.2f, 0.26f, 0.36f, 0f); break;
             }
+            weatherTint.color = TimeService.Blend(weatherBase, TimeService.PhaseTint(false));
 
             // 雨丝
             SetActive(rainFx, rain);
@@ -250,6 +292,7 @@ namespace Shanhai
         {
             if (weatherRoot == null) return;
             RefreshWeather();
+            if (weatherTint != null) weatherTint.color = TimeService.Blend(weatherBase, TimeService.PhaseTint(weatherIndoor));
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             float now = Time.unscaledTime;
 
@@ -356,9 +399,23 @@ namespace Shanhai
             energyText = UIFactory.Text(panel.transform, "EnergyText", "体力 100 / 100", 23, Palette.GoldLight, TextAnchor.MiddleLeft,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(224f, -21f), new Vector2(170f, 34f), font, shadow: true);
 
-            // 日期 · 季节 · 天气
+            // 日期 · 季节 · 天气（深色底条保证在室内亮墙前也清晰）
+            var dateBack = UIFactory.Image(root, "DateBacking", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), new Color(1f, 1f, 1f, 0.86f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(26f, -176f), new Vector2(570f, 74f));
+            dateBack.type = Image.Type.Sliced;
+            dateBack.raycastTarget = false;
             dateText = UIFactory.Text(root, "DateText", "", 21, Palette.GoldLight, TextAnchor.MiddleLeft,
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(44f, -184f), new Vector2(520f, 30f), font, shadow: true);
+            buffText = UIFactory.Text(root, "BuffText", "", 20, new Color(0.98f, 0.86f, 0.55f), TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(44f, -214f), new Vector2(640f, 28f), font, shadow: true);
+
+            // A1 时钟（顶部居中）
+            var clockBox = UIFactory.Image(root, "ClockBox", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -20f), new Vector2(250f, 54f));
+            clockBox.type = Image.Type.Sliced;
+            clockBox.raycastTarget = false;
+            clockText = UIFactory.StretchText(clockBox.transform, "ClockText", "06:00 · 清晨", 27, Palette.GoldLight, TextAnchor.MiddleCenter, font,
+                Vector4.zero, shadow: true, style: FontStyle.Bold);
         }
 
         void BuildCoins()
@@ -374,6 +431,83 @@ namespace Shanhai
 
             coinText = UIFactory.Text(box.transform, "CoinText", "500 文", 24, Palette.GoldLight, TextAnchor.MiddleLeft,
                 new Vector2(0f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0f, 0.5f), new Vector2(54f, 0f), new Vector2(108f, 40f), font, shadow: true);
+        }
+
+        void BuildQuestTracker()
+        {
+            var bg = UIFactory.Image(root, "QuestTracker", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), new Color(1f, 1f, 1f, 0.94f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-28f, -92f), new Vector2(372f, 214f), raycast: true);
+            bg.type = Image.Type.Sliced;
+            trackerRoot = bg.rectTransform;
+            var btn = bg.gameObject.AddComponent<Button>();
+            btn.targetGraphic = bg;
+            btn.transition = Selectable.Transition.ColorTint;
+            var colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1f, 0.95f, 0.84f, 1f);
+            colors.pressedColor = new Color(0.82f, 0.76f, 0.66f, 1f);
+            colors.selectedColor = Color.white;
+            btn.colors = colors;
+            btn.onClick.AddListener(() => { AudioService.PlaySfx("sfx_click", 0.7f); if (map != null) map.OpenQuestLog(); });
+
+            UIFactory.Text(trackerRoot, "TrackerHead", "任 务 追 踪　·　点击查看全部（J）", 19, Palette.GoldLight, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -10f), new Vector2(342f, 26f), font, shadow: true, style: FontStyle.Bold);
+            trackerTitle = UIFactory.Text(trackerRoot, "TrackerTitle", "", 20, Palette.ParchmentLight, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -40f), new Vector2(342f, 28f), font, shadow: true, style: FontStyle.Bold);
+            trackerObj = UIFactory.Text(trackerRoot, "TrackerObj", "", 18, Palette.ParchmentLight, TextAnchor.UpperLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -72f), new Vector2(340f, 54f), font, lineSpacing: 1.15f);
+            trackerProgress = UIFactory.Text(trackerRoot, "TrackerProgress", "", 17, new Color(0.98f, 0.86f, 0.55f), TextAnchor.UpperLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -128f), new Vector2(340f, 24f), font);
+            trackerLine2 = UIFactory.Text(trackerRoot, "TrackerLine2", "", 17, Palette.ParchmentLight, TextAnchor.UpperLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -154f), new Vector2(340f, 24f), font);
+            trackerLine3 = UIFactory.Text(trackerRoot, "TrackerLine3", "", 17, new Color(0.98f, 0.86f, 0.55f), TextAnchor.UpperLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -180f), new Vector2(340f, 24f), font);
+        }
+
+        public void RefreshQuestTracker()
+        {
+            if (trackerRoot == null) return;
+            var d = QuestLogService.BuildTracker();
+            string sig = d.mainTitle + "|" + d.mainObjective + "|" + d.mainProgress + "|" + d.mainReady + "|" + d.line2 + "|" + d.line3;
+            if (sig == trackerSig && trackerRoot.gameObject.activeSelf) return;
+            trackerSig = sig;
+            trackerTitle.text = d.mainTitle;
+            trackerObj.text = d.mainObjective;
+            trackerProgress.text = d.mainProgress;
+            if (d.mainReady)
+            {
+                float a = 0.65f + 0.35f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 3f));
+                trackerTitle.color = new Color(1f, 0.86f, 0.45f, a);
+            }
+            else trackerTitle.color = Palette.ParchmentLight;
+            trackerLine2.text = d.line2;
+            trackerLine3.text = d.line3;
+
+            // 按实际换行高度依次向下排，面板高度随内容伸缩，避免多行目标 / 进度互相重叠
+            const float w = 340f;
+            float y = -72f;
+            float objH = Mathf.Max(26f, trackerObj.preferredHeight);
+            trackerObj.rectTransform.anchoredPosition = new Vector2(16f, y);
+            trackerObj.rectTransform.sizeDelta = new Vector2(w, objH);
+            y -= objH + 4f;
+            bool hasProg = !string.IsNullOrEmpty(d.mainProgress);
+            trackerProgress.gameObject.SetActive(hasProg);
+            if (hasProg)
+            {
+                float ph = Mathf.Max(24f, trackerProgress.preferredHeight);
+                trackerProgress.rectTransform.anchoredPosition = new Vector2(16f, y);
+                trackerProgress.rectTransform.sizeDelta = new Vector2(w, ph);
+                y -= ph + 6f;
+            }
+            float l2h = Mathf.Max(24f, trackerLine2.preferredHeight);
+            trackerLine2.rectTransform.anchoredPosition = new Vector2(16f, y);
+            trackerLine2.rectTransform.sizeDelta = new Vector2(w, l2h);
+            y -= l2h + 2f;
+            float l3h = Mathf.Max(24f, trackerLine3.preferredHeight);
+            trackerLine3.rectTransform.anchoredPosition = new Vector2(16f, y);
+            trackerLine3.rectTransform.sizeDelta = new Vector2(w, l3h);
+            y -= l3h + 14f;
+            trackerRoot.sizeDelta = new Vector2(372f, Mathf.Max(214f, -y));
         }
 
         void BuildHotbar()
@@ -453,6 +587,21 @@ namespace Shanhai
             noticeGo.SetActive(false);
         }
 
+        void BuildDayBanner()
+        {
+            var panelImg = UIFactory.CenterImage(root, "DayBanner", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), new Color(1f, 1f, 1f, 0.94f),
+                new Vector2(0f, 92f), new Vector2(960f, 156f));
+            panelImg.type = Image.Type.Sliced;
+            panelImg.raycastTarget = false;
+            dayBannerGo = panelImg.gameObject;
+            dayBannerGroup = dayBannerGo.AddComponent<CanvasGroup>();
+            dayBannerGroup.alpha = 0f;
+            dayBannerGroup.blocksRaycasts = false;
+            dayBannerGroup.interactable = false;
+            dayBannerTitle = UIFactory.CenterText(panelImg.transform, "Title", "", 50, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 28f), new Vector2(900f, 64f), font, shadow: true, style: FontStyle.Bold);
+            dayBannerSub = UIFactory.CenterText(panelImg.transform, "Sub", "", 24, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -34f), new Vector2(900f, 40f), font, shadow: true);
+        }
+
         void BuildAreaTitle()
         {
             var rt = UIFactory.Rect(root, "AreaTitle", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
@@ -474,8 +623,9 @@ namespace Shanhai
                 // 右键：食用/使用，或打开木箱
                 if (InventoryManager.IsEmpty(index)) return;
                 var slot = InventoryManager.GetSlot(index);
-                if (slot.id == "CRAFT_CHEST")
+                if (slot.id.StartsWith("CRAFT_CHEST"))
                 {
+                    ChestManager.Open(slot.id);
                     if (map != null) map.OpenChest();
                     return;
                 }
@@ -516,6 +666,8 @@ namespace Shanhai
         {
             RefreshHotbar();
             RefreshStats();
+            trackerSig = "";
+            RefreshQuestTracker();
         }
 
         void OnSelectedChanged(int idx)
@@ -568,8 +720,23 @@ namespace Shanhai
             if (!lowHpBlink) hpFill.color = new Color(0.82f, 0.32f, 0.27f, 1f);
             hpText.text = "气血 " + hp + " / " + hmax;
 
+            if (lastEnergyForWarn >= 0 && e <= 20 && lastEnergyForWarn > 20)
+                Toast("体力所剩无几，吃点东西，或回归庐歇一会儿吧。");
+            lastEnergyForWarn = e;
+
             if (dateText != null) dateText.text = SeasonWeatherService.DateWeatherText;
             coinText.text = PlayerStats.Coins + " 文";
+            RefreshClock();
+        }
+
+        void RefreshClock()
+        {
+            if (clockText != null) clockText.text = TimeService.ClockText + " · " + TimeService.PhaseName;
+            if (buffText != null)
+            {
+                string bt = FoodBuffService.ActiveText;
+                buffText.text = string.IsNullOrEmpty(bt) ? "" : "料理增益：" + bt;
+            }
         }
 
         void Update()
@@ -588,9 +755,57 @@ namespace Shanhai
 
             AnimateWeather();
 
+            // 任务追踪面板：节流刷新
+            if (trackerRoot != null && Time.unscaledTime >= trackerNextRefresh)
+            {
+                trackerNextRefresh = Time.unscaledTime + 0.35f;
+                bool hide = map != null && map.battleUI != null && map.battleUI.IsOpen;
+                if (trackerRoot.gameObject.activeSelf == hide) trackerRoot.gameObject.SetActive(!hide);
+                if (!hide)
+                {
+                    RefreshQuestTracker();
+                    if (trackerTitle != null && trackerTitle.color.a < 0.999f)
+                    {
+                        var c = trackerTitle.color;
+                        c.a = 0.65f + 0.35f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 3f));
+                        trackerTitle.color = c;
+                    }
+                }
+            }
+
             // 提示条计时
             if (noticeGo != null && noticeGo.activeSelf && Time.unscaledTime >= noticeUntil)
                 noticeGo.SetActive(false);
+
+            // 时钟与料理增益（每帧刷新）
+            RefreshClock();
+
+            // 换日横幅
+            if (dayBannerGroup != null && dayBannerStart > 0f)
+            {
+                float bt = Time.unscaledTime - dayBannerStart;
+                if (bt >= DayBannerDuration) { dayBannerGroup.alpha = 0f; dayBannerStart = -99f; }
+                else
+                {
+                    float a = bt < 0.35f ? bt / 0.35f : (bt > DayBannerDuration - 0.55f ? (DayBannerDuration - bt) / 0.55f : 1f);
+                    dayBannerGroup.alpha = Mathf.Clamp01(a);
+                }
+            }
+
+            // 飘字
+            if (floats.Count > 0)
+            {
+                float nowF = Time.unscaledTime;
+                const float flife = 1.1f;
+                for (int i = floats.Count - 1; i >= 0; i--)
+                {
+                    var f = floats[i];
+                    float age = nowF - f.born;
+                    if (age >= flife) { Destroy(f.rt.gameObject); floats.RemoveAt(i); continue; }
+                    f.rt.anchoredPosition = f.start + new Vector2(0f, 46f * age);
+                    f.group.alpha = age < 0.7f ? 1f : Mathf.Clamp01((flife - age) / 0.4f);
+                }
+            }
 
             // 区域名淡入淡出
             if (areaGroup != null && areaGroup.alpha > 0.001f || (areaTitle != null && !string.IsNullOrEmpty(areaTitle.text)))
@@ -650,7 +865,7 @@ namespace Shanhai
         {
             var def = ItemDatabase.Find(itemId);
             if (def == null) return;
-            string label = ItemDatabase.DisplayName(def) + (count > 1 ? " ×" + count : "");
+            string label = ItemDatabase.FullName(itemId) + (count > 1 ? " ×" + count : "");
             AddToast(PixelArt.Item(itemId), label);
         }
 
@@ -729,6 +944,32 @@ namespace Shanhai
             areaTitle.text = title;
             areaStart = Time.unscaledTime;
             areaGroup.alpha = 0f;
+        }
+
+        /// <summary>世界坐标处飘出一行字（采集 / 钓鱼 / 战斗反馈用）。</summary>
+        public void ShowFloatingText(Vector3 worldPos, string text, Color color)
+        {
+            if (floatRoot == null || Camera.main == null || string.IsNullOrEmpty(text)) return;
+            Vector3 sp = Camera.main.WorldToScreenPoint(worldPos);
+            if (sp.z < 0f) return;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(floatRoot, sp, null, out Vector2 local);
+            var t = UIFactory.CenterText(floatRoot, "Float", text, 28, color, TextAnchor.MiddleCenter, local, new Vector2(460f, 40f), font, shadow: true, style: FontStyle.Bold);
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var g = t.gameObject.AddComponent<CanvasGroup>();
+            g.blocksRaycasts = false;
+            g.interactable = false;
+            floats.Add(new FloatEntry { rt = t.rectTransform, group = g, born = Time.unscaledTime, start = local });
+        }
+
+        /// <summary>换日横幅：大标题 + 副标题（生辰 / 祭典提示）。</summary>
+        public void ShowDayBanner(string title, string sub)
+        {
+            if (dayBannerGo == null) return;
+            dayBannerTitle.text = title ?? "";
+            dayBannerSub.text = sub ?? "";
+            dayBannerSub.gameObject.SetActive(!string.IsNullOrEmpty(sub));
+            dayBannerStart = Time.unscaledTime;
+            dayBannerGroup.alpha = 0f;
         }
     }
 }

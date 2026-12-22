@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace Shanhai
 {
@@ -46,22 +47,31 @@ namespace Shanhai
             else if (wheel < -0.01f)
                 InventoryManager.SelectedIndex = (InventoryManager.SelectedIndex + 1) % InventoryManager.HotbarSize;
 
-            if (!Input.GetKeyDown(KeyCode.F) && !Input.GetKeyDown(KeyCode.Space) && !Input.GetMouseButtonDown(0)) return;
-            // F / 空格优先用于交互与采摘（由 MapController 处理）
-            if ((Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.Space)) && map.NearInteractableOrForage) return;
+            // D2 长按连发：按住 F / 空格 / 鼠标左键可持续挥动（靠近交互点时 F / 空格让位给交互与采摘）
+            bool kbDown = Input.GetKeyDown(KeyCode.F) || Input.GetKeyDown(KeyCode.Space);
+            bool mouseDown = Input.GetMouseButtonDown(0);
+            bool kbHold = (Input.GetKey(KeyCode.F) || Input.GetKey(KeyCode.Space)) && !map.NearInteractableOrForage;
+            bool mouseHold = Input.GetMouseButton(0);
+            if (!kbDown && !mouseDown && !kbHold && !mouseHold) return;
+            if (mouseHold && EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) mouseHold = false;
+            if (kbDown && !mouseDown && !mouseHold && map.NearInteractableOrForage) return;
             if (Time.time < nextReady) return;
-            TryUse();
+            TryUse(kbDown || mouseDown);
         }
 
-        void TryUse()
+        void TryUse(bool freshPress)
         {
             var selSlot = InventoryManager.GetSlot(InventoryManager.SelectedIndex);
             string selId = selSlot != null ? selSlot.id : null;
 
-            // 手持木箱：打开箱笼
-            if (selId == "CRAFT_CHEST")
+            // 手持木箱：打开箱笼（支持编号 0 起的多个木箱）
+            if (!string.IsNullOrEmpty(selId) && selId.StartsWith("CRAFT_CHEST"))
             {
-                if (map != null) map.OpenChest();
+                if (freshPress)
+                {
+                    ChestManager.Open(selId);
+                    if (map != null) map.OpenChest();
+                }
                 return;
             }
 
@@ -77,6 +87,7 @@ namespace Shanhai
             var sel = InventoryManager.SelectedDef;
             if (sel != null && sel.usable && !sel.IsTool)
             {
+                if (!freshPress) return;
                 if (Time.time < nextEatReady) return;
                 nextEatReady = Time.time + 0.4f;
                 if (ShopService.UseItem(InventoryManager.SelectedIndex, out string useMsg))
@@ -108,6 +119,7 @@ namespace Shanhai
 
             nextReady = Time.time + cooldown;
             PlayerStats.SpendEnergy(cost);
+            AudioService.PlaySfx("sfx_swing", 0.55f);
             StartCoroutine(SwingRoutine(node, tool));
         }
 
@@ -175,16 +187,36 @@ namespace Shanhai
 
             int dmg = tool == ToolKind.Scythe ? 1 : PlayerStats.ToolDamage(tool);
             bool done = node.Hit(dmg, out bool bagFull, out List<SlotData> gained);
+            AudioService.PlaySfx(tool == ToolKind.Axe ? "sfx_chop" : tool == ToolKind.Pick ? "sfx_pick" : "sfx_harvest", 0.8f);
+            if (map != null && map.cameraFollow != null) map.cameraFollow.Shake(done ? 0.12f : 0.07f, done ? 0.16f : 0.1f);
+            FxService.Debris(node.transform.position + Vector3.up * 0.35f, DebrisColor(tool), 6, 0.8f);
             if (bagFull)
             {
                 map.hud.Toast("背包已满，放不下" + node.KindName + "的掉落。");
+                AudioService.PlaySfx("sfx_error", 0.6f);
                 yield break;
             }
             if (done && gained != null)
             {
+                Vector3 fp = node.transform.position + Vector3.up * 0.9f;
                 for (int i = 0; i < gained.Count; i++)
+                {
                     map.hud.ToastItem(gained[i].id, gained[i].count);
+                    if (i == 0 && map.hud != null)
+                        map.hud.ShowFloatingText(fp, "+" + ItemDatabase.FullName(gained[i].id) + (gained[i].count > 1 ? " ×" + gained[i].count : ""), new Color(0.98f, 0.92f, 0.62f));
+                }
+                AudioService.PlaySfx("sfx_pickup", 0.8f);
                 map.RequestSave();
+            }
+        }
+
+        static Color DebrisColor(ToolKind tool)
+        {
+            switch (tool)
+            {
+                case ToolKind.Axe: return new Color(0.62f, 0.44f, 0.26f);
+                case ToolKind.Pick: return new Color(0.64f, 0.66f, 0.72f);
+                default: return new Color(0.55f, 0.72f, 0.36f);
             }
         }
     }

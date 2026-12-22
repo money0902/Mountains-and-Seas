@@ -52,9 +52,20 @@ namespace Shanhai
         public static Sprite Hud(string name) => Load("UI/" + name);
 
         /// <summary>物品图标：Resources/Art/Items/&lt;id&gt;.png。</summary>
-        public static Sprite Item(string id) => string.IsNullOrEmpty(id) ? null : Load("Items/" + id);
+        public static Sprite Item(string id) => string.IsNullOrEmpty(id) ? null : Load("Items/" + ItemDatabase.BaseId(id));
 
         /// <summary>动漫立绘（npc1~npc6），仅用于剧情对话。</summary>
         public static Sprite Portrait(int npcIndex) => Load("Portraits/npc" + (npcIndex + 1));
+
+        /// <summary>15 位村民的动漫立绘（Portraits/villager0~14）；缺失时回退到像素小人。</summary>
+        public static Sprite VillagerPortrait(int villagerIndex)
+        {
+            string path = "Portraits/villager" + villagerIndex;
+            if (Cache.TryGetValue(path, out var cached)) return cached != null ? cached : Npc(villagerIndex, 0);
+            var sprite = Resources.Load<Sprite>("Art/" + path);
+            if (sprite == null) { Cache[path] = null; return Npc(villagerIndex, 0); }
+            Cache[path] = sprite;
+            return sprite;
+        }
     }
 }

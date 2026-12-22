@@ -136,7 +136,7 @@ namespace Shanhai
                 rb.velocity = Vector2.zero;
                 return;
             }
-            rb.velocity = input * moveSpeed;
+            rb.velocity = input * moveSpeed * FoodBuffService.SpeedMul;
 
             // 边界限制：不让小人走出地图 / 画布
             Vector2 p = rb.position;
