@@ -19,6 +19,7 @@ namespace Shanhai
             public GameObject go;
             public SpriteRenderer tile;
             public SpriteRenderer crop;
+            public SpriteRenderer deco;
         }
 
         MapController map;
@@ -78,7 +79,9 @@ namespace Shanhai
                 {
                     if (t == null) continue;
                     if (!InField(t.x, t.y)) continue;
-                    if (!t.tilled && (string.IsNullOrEmpty(t.seedId) || t.stage <= 0)) continue;
+                    if (t.fertilizer == null) t.fertilizer = "";
+                    if (t.deco == null) t.deco = "";
+                    if (!t.tilled && (string.IsNullOrEmpty(t.seedId) || t.stage <= 0) && string.IsNullOrEmpty(t.deco)) continue;
                     // 旧档（v5）地块没有 growDays / season：按原来的 stage 折算成生长天数
                     if (!string.IsNullOrEmpty(t.seedId))
                     {
@@ -121,10 +124,68 @@ namespace Shanhai
             // 3. 生成视图
             foreach (var kv in tiles)
             {
-                if (kv.Value.tilled) CreateView(kv.Value);
+                if (kv.Value.tilled || !string.IsNullOrEmpty(kv.Value.deco)) CreateView(kv.Value);
                 UpdateView(kv.Value);
             }
         }
+
+        // ------------------------------------------------------------ v0.5 农事：肥料 / 设施
+        public static bool IsFertilizer(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            id = ItemDatabase.BaseId(id);
+            return id == "FERT_BASIC" || id == "FERT_GOOD" || id == "FERT_FAST";
+        }
+
+        public static bool IsPlaceable(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            id = ItemDatabase.BaseId(id);
+            return id == "SPRINKLER_1" || id == "SPRINKLER_2" || id == "SPRINKLER_3" || id == "SCARECROW";
+        }
+
+        public static string DecoName(string deco)
+        {
+            switch (deco)
+            {
+                case "SPRINKLER_1": return "初级洒水器";
+                case "SPRINKLER_2": return "优质洒水器";
+                case "SPRINKLER_3": return "灵泉洒水器";
+                case "SCARECROW": return "稻草人";
+            }
+            return "设施";
+        }
+
+        static Sprite DecoProp(string deco)
+        {
+            if (deco == "SCARECROW") return PixelArt.Prop("sign");
+            return PixelArt.Prop(deco == "SPRINKLER_3" ? "lantern" : "stone_lamp");
+        }
+
+        static Color DecoColor(string deco)
+        {
+            switch (deco)
+            {
+                case "SPRINKLER_1": return new Color(0.80f, 0.68f, 0.55f);
+                case "SPRINKLER_2": return new Color(0.72f, 0.84f, 0.96f);
+                case "SPRINKLER_3": return new Color(0.92f, 0.82f, 1f);
+                case "SCARECROW": return new Color(0.86f, 0.66f, 0.42f);
+            }
+            return Color.white;
+        }
+
+        public bool HasScarecrowNear(int x, int y)
+        {
+            foreach (var t in tiles.Values)
+            {
+                if (t == null || t.deco != "SCARECROW") continue;
+                int dx = t.x - x, dy = t.y - y;
+                if (dx * dx + dy * dy <= 64) return true;
+            }
+            return false;
+        }
+
+        public bool IsGreenhouse => InventoryManager.HasFlag("greenhouse");
 
         public FarmTileData Get(int x, int y)
         {
@@ -157,6 +218,13 @@ namespace Shanhai
             v.crop = cgo.AddComponent<SpriteRenderer>();
             v.crop.sortingOrder = 1000 + Mathf.RoundToInt(-t.y * 100f);
             v.crop.enabled = false;
+
+            var dgo = new GameObject("Deco");
+            dgo.transform.SetParent(go.transform, false);
+            dgo.transform.localPosition = new Vector3(0f, 0.04f, 0f);
+            v.deco = dgo.AddComponent<SpriteRenderer>();
+            v.deco.sortingOrder = 900 + Mathf.RoundToInt(-t.y * 100f);
+            v.deco.enabled = false;
             views[k] = v;
         }
 
@@ -164,17 +232,30 @@ namespace Shanhai
         {
             if (t == null) return;
             long k = Key(t.x, t.y);
-            if (t.tilled && !views.ContainsKey(k)) CreateView(t);
+            if ((t.tilled || !string.IsNullOrEmpty(t.deco)) && !views.ContainsKey(k)) CreateView(t);
             if (!views.TryGetValue(k, out var v)) return;
             if (!t.tilled)
             {
                 v.tile.sprite = null;
-                v.crop.enabled = false;
-                return;
+                v.tile.enabled = false;
             }
-            v.tile.sprite = PixelArt.Load(t.watered ? "Pixel/Farm/tile_wet" : "Pixel/Farm/tile_tilled");
-            v.tile.enabled = v.tile.sprite != null;
-            bool hasCrop = !string.IsNullOrEmpty(t.seedId) && t.stage > 0;
+            else
+            {
+                v.tile.sprite = PixelArt.Load(t.watered ? "Pixel/Farm/tile_wet" : "Pixel/Farm/tile_tilled");
+                v.tile.enabled = v.tile.sprite != null;
+            }
+            if (v.deco != null)
+            {
+                bool hasDeco = !string.IsNullOrEmpty(t.deco);
+                v.deco.enabled = hasDeco;
+                if (hasDeco)
+                {
+                    v.deco.sprite = DecoProp(t.deco);
+                    v.deco.enabled = v.deco.sprite != null;
+                    v.deco.color = DecoColor(t.deco);
+                }
+            }
+            bool hasCrop = t.tilled && !string.IsNullOrEmpty(t.seedId) && t.stage > 0;
             if (hasCrop)
             {
                 int idx = Mathf.Clamp(t.stage - 1, 0, 2);
@@ -200,6 +281,18 @@ namespace Shanhai
             if (!InField(tt.x, tt.y)) return null;
             var t = Get(tt.x, tt.y);
             var sel = string.IsNullOrEmpty(selectedId) ? null : ItemDatabase.Find(selectedId);
+            if (sel != null && IsPlaceable(sel.id))
+            {
+                if (t != null && !string.IsNullOrEmpty(t.deco)) return null;
+                if (t != null && t.tilled && !string.IsNullOrEmpty(t.seedId) && t.stage > 0) return null;
+                if (IsBlocked(tt.x, tt.y)) return null;
+                return "[F] 放置 " + ItemDatabase.DisplayName(sel);
+            }
+            if (t != null && !string.IsNullOrEmpty(t.deco) && !(t.tilled && !string.IsNullOrEmpty(t.seedId)))
+            {
+                if (sel != null && IsFertilizer(sel.id) && t.tilled) return null;
+                return DecoName(t.deco) + "（持锄按 F 可收回）";
+            }
             if (t != null && t.tilled)
             {
                 if (!string.IsNullOrEmpty(t.seedId) && t.stage > 0)
@@ -213,9 +306,10 @@ namespace Shanhai
                     }
                     if (!t.watered) return "[F] 浇水";
                     int left = def != null ? Mathf.Max(1, def.growDays - t.growDays) : 1;
-                    return "已浇水 · 还需 " + left + " 天成熟";
+                    return "已浇水 · 还需 " + left + " 天成熟" + (HasScarecrowNear(t.x, t.y) ? " · 稻草人照看中" : "");
                 }
                 if (sel != null && sel.category == ItemCategory.Seed) return "[F] 播种 " + ItemDatabase.DisplayName(sel);
+                if (sel != null && IsFertilizer(sel.id)) return "[F] 施" + ItemDatabase.DisplayName(sel);
                 return t.watered ? "已浇水" : "[F] 浇水";
             }
             if (sel != null && sel.id == "TOOL_HOE" && !IsBlocked(tt.x, tt.y)) return "[F] 开垦";
@@ -266,11 +360,81 @@ namespace Shanhai
             bool holdingHoe = sel != null && sel.id == "TOOL_HOE";
             bool holdingCan = sel != null && sel.id == "TOOL_CAN";
             bool holdingSeed = sel != null && sel.category == ItemCategory.Seed;
+            bool holdingFert = sel != null && IsFertilizer(sel.id);
+            bool holdingPlace = sel != null && IsPlaceable(sel.id);
+
+            // 1.5 v0.5 肥料：施在翻好的田块上（作物或空地皆可）
+            if (holdingFert)
+            {
+                if (!inField || t == null || !t.tilled) { Toast("肥料要施在翻好的田块上。"); return true; }
+                if (t.withered) { Toast("枯株施不了肥。"); return true; }
+                if (t.fertilizer == sel.id) { Toast("这块地已经施过" + ItemDatabase.DisplayName(sel) + "了。"); return true; }
+                if (InventoryManager.CountOf(selectedId) <= 0) { Toast("肥料用完了。"); return true; }
+                InventoryManager.Remove(selectedId, 1);
+                t.fertilizer = sel.id;
+                UpdateView(t);
+                Sync();
+                map.RequestSave();
+                AudioService.PlaySfx("sfx_plant", 0.8f);
+                FxService.Debris(new Vector3(tt.x + 0.5f, tt.y - 0.2f, 0f), new Color(0.62f, 0.48f, 0.3f), 5, 0.6f);
+                if (player != null) player.HoldFor(0.1f);
+                Toast("施下了" + ItemDatabase.DisplayName(sel) + "……");
+                didSomething = true;
+                return true;
+            }
+
+            // 1.6 v0.5 设施：洒水器 / 稻草人 放在农田格上
+            if (holdingPlace)
+            {
+                if (!inField) { Toast("设施只能放在农田里。"); return true; }
+                if (IsBlocked(tt.x, tt.y)) { Toast("这块地被占着，放不下。"); return true; }
+                if (t != null && !string.IsNullOrEmpty(t.deco)) { Toast("这块地上已经放了" + DecoName(t.deco) + "。"); return true; }
+                if (t != null && t.tilled && !string.IsNullOrEmpty(t.seedId) && t.stage > 0) { Toast("这里种着作物，放不下设施。"); return true; }
+                if (InventoryManager.CountOf(selectedId) <= 0) { Toast("背包里没有这个设施了。"); return true; }
+                InventoryManager.Remove(selectedId, 1);
+                if (t == null)
+                {
+                    t = new FarmTileData { x = tt.x, y = tt.y, tilled = false, watered = false, seedId = "", stage = 0, growDays = 0, season = -1, withered = false, fertilizer = "", deco = sel.id };
+                    tiles[Key(tt.x, tt.y)] = t;
+                    CreateView(t);
+                }
+                t.deco = sel.id;
+                t.watered = false;
+                UpdateView(t);
+                Sync();
+                map.RequestSave();
+                AudioService.PlaySfx("sfx_craft", 0.8f);
+                if (player != null) player.HoldFor(0.1f);
+                Toast("放好了" + ItemDatabase.DisplayName(sel) + "。");
+                didSomething = true;
+                return true;
+            }
 
             // 2. 开垦
             if (holdingHoe)
             {
                 if (!inField) { Toast("这里不是农田，锄不开。"); return true; }
+                // v0.5：锄头可以把农田里的设施收回背包
+                if (t != null && !string.IsNullOrEmpty(t.deco))
+                {
+                    string did = t.deco;
+                    if (!InventoryManager.CanAdd(did, 1)) { Toast("背包已满，收不回" + DecoName(did) + "。"); return true; }
+                    t.deco = "";
+                    InventoryManager.TryAdd(did, 1);
+                    if (!t.tilled && (string.IsNullOrEmpty(t.seedId) || t.stage <= 0))
+                    {
+                        tiles.Remove(Key(tt.x, tt.y));
+                        if (views.TryGetValue(Key(tt.x, tt.y), out var dv) && dv.go != null) Destroy(dv.go);
+                        views.Remove(Key(tt.x, tt.y));
+                    }
+                    else UpdateView(t);
+                    Sync();
+                    map.RequestSave();
+                    AudioService.PlaySfx("sfx_pickup", 0.8f);
+                    Toast("收回了" + DecoName(did) + "。");
+                    didSomething = true;
+                    return true;
+                }
                 if (t != null && t.tilled)
                 {
                     if (string.IsNullOrEmpty(t.seedId))
@@ -292,7 +456,7 @@ namespace Shanhai
                 int cost = PlayerStats.EnergyCost(ToolKind.Hoe);
                 if (PlayerStats.Energy < cost) { Toast("太累了，先吃点东西，或回归庐歇一会儿。"); AudioService.PlaySfx("sfx_error"); return true; }
                 PlayerStats.SpendEnergy(cost);
-                var nt = new FarmTileData { x = tt.x, y = tt.y, tilled = true, watered = false, seedId = "", stage = 0, growDays = 0, season = -1, withered = false };
+                var nt = new FarmTileData { x = tt.x, y = tt.y, tilled = true, watered = false, seedId = "", stage = 0, growDays = 0, season = -1, withered = false, fertilizer = "", deco = "" };
                 tiles[Key(tt.x, tt.y)] = nt;
                 CreateView(nt);
                 UpdateView(nt);
@@ -314,7 +478,8 @@ namespace Shanhai
                 var def = CropService.BySeed(selectedId);
                 if (def == null) { Toast("这种种子现在种不出来。"); return true; }
                 int season = SeasonWeatherService.SeasonIndex;
-                if (!CropService.LikesSeason(def, season))
+                bool greenhouse = IsGreenhouse;
+                if (!greenhouse && !CropService.LikesSeason(def, season))
                 {
                     Toast(def.name + "只适宜在「" + CropService.SeasonListText(def) + "」季种植，现在种下去会枯死。");
                     AudioService.PlaySfx("sfx_error");
@@ -333,7 +498,7 @@ namespace Shanhai
                 map.RequestSave();
                 AudioService.PlaySfx("sfx_plant");
                 if (player != null) player.HoldFor(0.12f);
-                Toast("种下了" + def.name + "（" + CropService.GrowthText(def) + "）。记得浇水。");
+                Toast("种下了" + def.name + "（" + CropService.GrowthText(def) + "）" + (greenhouse ? "·温室里四季如春" : "") + "。记得浇水。");
                 didSomething = true;
                 return true;
             }
@@ -366,6 +531,14 @@ namespace Shanhai
             if (def == null) { Toast("这株作物有点古怪，收不了。"); return; }
             int count = 1 + (Random.value < 0.2f ? 1 : 0);
             int q = CropService.RollQuality(def);
+            // v0.5：肥料与稻草人的品质加成
+            float bonus = t.fertilizer == "FERT_GOOD" ? 0.25f : (t.fertilizer == "FERT_BASIC" ? 0.10f : 0f);
+            if (HasScarecrowNear(t.x, t.y)) bonus += 0.10f;
+            if (bonus > 0f)
+            {
+                if (q == 0 && Random.value < bonus) q = 1;
+                if (q == 1 && Random.value < bonus) q = 2;
+            }
             string itemId = ItemDatabase.WithQuality(def.cropId, q);
             if (!InventoryManager.CanAdd(itemId, count))
             {
@@ -397,6 +570,7 @@ namespace Shanhai
                 t.growDays = 0;
                 t.withered = false;
                 t.season = -1;
+                t.fertilizer = "";
             }
             t.watered = false;
             UpdateView(t);
@@ -413,15 +587,37 @@ namespace Shanhai
         {
             bool changed = false;
             bool rainToday = SeasonWeatherService.IsRainy;
+            bool greenhouse = IsGreenhouse;
             int newSeason = SeasonWeatherService.SeasonIndex;
             int witheredNow = 0;
+            // v0.5：洒水器清晨自动浇水（十字 4 格 / 3×3 / 5×5）
+            var autoWater = new HashSet<long>();
+            foreach (var d in tiles.Values)
+            {
+                if (d == null || string.IsNullOrEmpty(d.deco)) continue;
+                if (d.deco == "SPRINKLER_1")
+                {
+                    autoWater.Add(Key(d.x + 1, d.y)); autoWater.Add(Key(d.x - 1, d.y));
+                    autoWater.Add(Key(d.x, d.y + 1)); autoWater.Add(Key(d.x, d.y - 1));
+                }
+                else if (d.deco == "SPRINKLER_2" || d.deco == "SPRINKLER_3")
+                {
+                    int r = d.deco == "SPRINKLER_2" ? 1 : 2;
+                    for (int dx = -r; dx <= r; dx++)
+                        for (int dy = -r; dy <= r; dy++)
+                            if (dx != 0 || dy != 0) autoWater.Add(Key(d.x + dx, d.y + dy));
+                }
+            }
+            autoWater.Remove(Key(0, 0));
             foreach (var t in tiles.Values)
             {
                 if (t == null || !t.tilled) continue;
+                bool wet = rainToday || autoWater.Contains(Key(t.x, t.y));
                 if (!string.IsNullOrEmpty(t.seedId) && t.stage > 0 && !t.withered)
                 {
                     var def = CropService.BySeed(t.seedId);
-                    if (def == null || !CropService.LikesSeason(def, newSeason))
+                    bool seasonOk = greenhouse || (def != null && CropService.LikesSeason(def, newSeason));
+                    if (!seasonOk)
                     {
                         t.withered = true;
                         t.watered = false;
@@ -430,24 +626,24 @@ namespace Shanhai
                     }
                     else
                     {
-                        if (t.watered && t.growDays < def.growDays)
+                        if ((t.watered || wet) && t.growDays < def.growDays)
                         {
                             t.growDays++;
                             changed = true;
+                            if (t.fertilizer == "FERT_FAST")
+                            {
+                                if (t.growDays < def.growDays) t.growDays++;
+                                t.fertilizer = "";
+                            }
                         }
                         t.stage = CropService.StageOf(def, t.growDays);
-                        if (t.watered) { t.watered = false; changed = true; }
+                        if (t.watered != wet) { t.watered = wet; changed = true; }
                     }
                 }
-                else if (t.watered)
+                else if (t.watered != wet)
                 {
-                    t.watered = false;
+                    t.watered = wet;
                     changed = true;
-                }
-                if (rainToday && !t.withered)
-                {
-                    if (!t.watered) changed = true;
-                    t.watered = true;
                 }
                 UpdateView(t);
             }

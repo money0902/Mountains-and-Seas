@@ -35,6 +35,7 @@ namespace Shanhai
         public string shanhaiQuote = "";        // 原文引文
 
         public bool IsTool => category == ItemCategory.Tool || category == ItemCategory.Weapon;
+        public bool IsWeapon => category == ItemCategory.Weapon;
         public bool IsQuest => category == ItemCategory.Quest;
         public bool CanSell => !IsTool && !IsQuest && price > 0 && !string.IsNullOrEmpty(sellTags);
         public bool HasShanhaiSource => !string.IsNullOrEmpty(shanhaiSource);

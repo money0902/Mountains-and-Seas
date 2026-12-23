@@ -58,7 +58,7 @@
 - **送礼**：每件物品有各自好感值，村民各有「最爱 ×2」「讨厌 −4」；每人每日 1 份、每 7 日 2 份；**生日当天送礼好感 ×3**
 - **生日与日历**：15 位村民各有生日，手札「日历」页按周展示当月、标注今日 / 乡邻生辰 / 祭典日，并提示「明日提示」
 - **村民行程**：村民按时段（清晨 / 白天 / 黄昏 / 夜晚）出现在各自该在的地方，入夜回屋歇息；原先在两处重复摆放的阿绯、岑伯也由行程统一决定去留
-- **AI 聊天（可选）**：OpenAI 兼容 `/chat/completions` 接口（默认 DeepSeek），在存档目录放一个 `ai_chat.json` 填入自己的 Key 即可启用；未配置或请求失败时自动回落到本地台词库，游戏始终可玩
+- **AI 聊天（可选）**：OpenAI 兼容 `/chat/completions` 接口（默认硅基流动 `Qwen/Qwen2.5-7B-Instruct`），在存档目录放一个 `ai_chat.json` 填入自己的 Key 即可启用；未配置或请求失败时自动回落到本地台词库，游戏始终可玩
 
 ### 音效与反馈
 - **BGM 与音效**：四季各有昼夜两首 BGM（共 8 首），入夜 / 换季自动切换；27 个音效覆盖挥砍、锄地、播种、浇水、收获、敲矿、垂钓、上钩、烹饪、吃饭、买卖、送礼、对话、战斗、节庆、升级等
@@ -134,7 +134,7 @@ git clone git@github.com:money0902/Mountains-and-Seas.git
 
 ### 可选：开启村民 AI 聊天
 
-仓库中不含任何密钥。在下面路径新建 `ai_chat.json`（与存档同目录），填入你自己的 API Key：
+**仓库里不包含任何密钥，也请不要把 Key 写进任何会提交到 Git 的文件。** 密钥只放在你自己电脑的仓库外目录（与存档同目录）：
 
 ```
 %USERPROFILE%\AppData\LocalLow\DefaultCompany\Mountains-and-Seas\ai_chat.json
@@ -143,16 +143,19 @@ git clone git@github.com:money0902/Mountains-and-Seas.git
 ```json
 {
   "enabled": true,
-  "endpoint": "https://api.deepseek.com/chat/completions",
-  "apiKey": "sk-你的Key",
-  "model": "deepseek-chat",
+  "endpoint": "https://api.siliconflow.cn/v1/chat/completions",
+  "apiKey": "pk-你的Key",
+  "model": "Qwen/Qwen2.5-7B-Instruct",
   "temperature": 0.8,
   "maxTokens": 160,
   "timeoutSeconds": 20
 }
 ```
 
-不配置也能玩：未配置或请求失败时自动回落到本地台词库。
+- 默认示例是**硅基流动 SiliconFlow**（OpenAI 兼容接口）；换成 DeepSeek 等其他兼容平台时，只改 `endpoint` 与 `model` 即可（如 `https://api.deepseek.com/chat/completions` + `deepseek-chat`）。
+- 也可以不用文件，改用环境变量 `SHANHAI_AI_KEY`（以及可选的 `SHANHAI_AI_ENDPOINT`、`SHANHAI_AI_MODEL`）临时覆盖，适合不想把密钥落盘的场景。
+- 游戏不会从 `Assets/Resources` 读取密钥，因此密钥既不会被提交进仓库，也不会被打包进游戏；`.gitignore` 也已排除 `ai_chat.json`、`.env`、`*.local.json` 等本地私密文件。
+- 不配置也能玩：未配置或请求失败时自动回落到本地台词库。
 
 ### 改剧本 / 改美术 / 重烘场景
 

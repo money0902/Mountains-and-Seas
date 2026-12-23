@@ -27,8 +27,33 @@ namespace Shanhai
             public Image bg, portraitBg, portrait, hpFill, angerFill, angerBg;
             public Button btn;
             public Text name, elem, hpText, intent, angerText, fx, targetMark;
+            public bool portraitFallback;
         }
         readonly EnemyCard[] enemyCards = { new EnemyCard(), new EnemyCard() };
+
+        static Sprite LoadBeastSprite(BeastDef def, out bool fallback)
+        {
+            fallback = false;
+            if (def == null) return null;
+            var sp = Resources.Load<Sprite>("Art/Beasts/" + def.key);
+            if (sp == null && def.key == "jiuweihu_echo") sp = Resources.Load<Sprite>("Art/Beasts/jiuweihu");
+            if (sp == null && def.mob) { sp = PixelArt.Prop("rock"); fallback = sp != null; }
+            return sp;
+        }
+
+        static Color MobTint(string key)
+        {
+            switch (key)
+            {
+                case "mine_slime": return new Color(0.48f, 0.76f, 0.56f);
+                case "mine_bat": return new Color(0.62f, 0.56f, 0.70f);
+                case "mine_wisp": return new Color(0.96f, 0.72f, 0.42f);
+                case "mine_rat": return new Color(0.66f, 0.58f, 0.48f);
+                case "mine_spider": return new Color(0.42f, 0.44f, 0.52f);
+                case "mine_golem": return new Color(0.58f, 0.52f, 0.44f);
+                default: return Color.white;
+            }
+        }
 
         // ---------- 顶部五行提示 / 详情条
         Text fiveHint, detailText;
@@ -67,6 +92,8 @@ namespace Shanhai
 
         bool built;
         bool fadeActive;
+        bool storyMode;
+        System.Action<bool> storyCallback;
 
         public bool IsOpen => root != null && root.gameObject.activeSelf;
 
@@ -256,8 +283,29 @@ namespace Shanhai
         // ============================================================ 开关
         public void Open(string beastKey)
         {
+            storyMode = false;
+            storyCallback = null;
+            OpenInternal(beastKey);
+        }
+
+        /// <summary>剧情内 @battle：结束后通过 onDone(是否胜利) 回传；败北或逃跑不扣钱、不回村。</summary>
+        public void OpenStory(string beastKey, System.Action<bool> onDone)
+        {
+            storyCallback = onDone;
+            storyMode = true;
+            if (!OpenInternal(beastKey))
+            {
+                storyMode = false;
+                var cb = storyCallback;
+                storyCallback = null;
+                cb?.Invoke(true);
+            }
+        }
+
+        bool OpenInternal(string beastKey)
+        {
             var def = BeastService.Get(beastKey);
-            if (def == null || !built) return;
+            if (def == null || !built) return false;
             selectedBeast = -1;
             if (resultPanel != null) resultPanel.gameObject.SetActive(false);
             BattleManager.Begin(def);
@@ -268,6 +316,7 @@ namespace Shanhai
             fadeActive = true;
             ApplyFade();
             Refresh();
+            return true;
         }
 
         public void Close()
@@ -277,7 +326,11 @@ namespace Shanhai
             root.gameObject.SetActive(false);
             if (resultPanel != null) resultPanel.gameObject.SetActive(false);
             BattleManager.Clear();
+            var cb = storyCallback;
+            storyMode = false;
+            storyCallback = null;
             if (map != null) map.OnPanelChanged();
+            if (cb != null) cb(false);
         }
 
         void Update()
@@ -409,6 +462,9 @@ namespace Shanhai
             var st = BattleManager.Cur;
             if (st == null || !built) return;
             bool playerTurn = st.phase == BattleManager.Phase.Player;
+            if (fiveHint != null)
+                fiveHint.text = "五行相克：木→土→水→火→金→木（克 ×1.5 · 被克 ×0.75）　·　异兽助战每场每只限一次 · 挥击每回合一次　·　难度："
+                    + GameSettings.BattleDifficultyName;
 
             // ---------- 敌人
             int aliveCount = 0;
@@ -436,10 +492,14 @@ namespace Shanhai
 
                 if (ec.portrait.sprite == null || ec.portrait.name != "P_" + def.key)
                 {
-                    ec.portrait.sprite = Resources.Load<Sprite>("Art/Beasts/" + def.key);
+                    bool missing;
+                    var ps = LoadBeastSprite(def, out missing);
+                    ec.portrait.sprite = ps;
                     ec.portrait.name = "P_" + def.key;
+                    ec.portraitFallback = missing;
                 }
-                ec.portrait.color = e.Alive ? Color.white : new Color(0.45f, 0.45f, 0.45f, 0.8f);
+                ec.portrait.color = !e.Alive ? new Color(0.45f, 0.45f, 0.45f, 0.8f)
+                    : (ec.portraitFallback ? MobTint(def.key) : Color.white);
 
                 ec.name.text = e.name;
                 ec.elem.text = WuXingUtil.Colored(def.element)
@@ -463,14 +523,16 @@ namespace Shanhai
                     ec.intent.text = "下一招 · " + IntentText(e);
                 }
 
-                bool boss = def.boss && def.angerMax > 0;
+                bool boss = def.boss && BattleManager.AngerMaxOf(e) > 0;
                 ec.angerBg.gameObject.SetActive(boss);
                 ec.angerText.gameObject.SetActive(boss);
                 if (boss)
                 {
-                    float ak = Mathf.Clamp01(e.anger / (float)def.angerMax);
+                    int amax = BattleManager.AngerMaxOf(e);
+                    float ak = Mathf.Clamp01(e.anger / (float)amax);
                     ec.angerFill.rectTransform.sizeDelta = new Vector2(Mathf.Max(0f, 280f * ak), 8f);
-                    ec.angerText.text = "怒气 " + e.anger + " / " + def.angerMax + "　（满怒放「" + def.BigMove.name + "」）";
+                    ec.angerText.text = "怒气 " + e.anger + " / " + amax + "　（满怒放「" + BattleManager.BigNameOf(e) + "」）"
+                        + (def.key == "jiuweihu" ? " · 第 " + (e.phase == 3 ? "三" : e.phase == 2 ? "二" : "一") + " 阶段" : "");
                 }
 
                 ec.intent.rectTransform.anchoredPosition = new Vector2(90f, boss ? 24f : 34f);
@@ -672,10 +734,13 @@ namespace Shanhai
             resultCap.gameObject.SetActive(showPortrait);
             if (won)
             {
-                var sprite = Resources.Load<Sprite>("Art/Beasts/" + def.key);
+                bool missingPic;
+                var sprite = LoadBeastSprite(def, out missingPic);
                 resultPortrait.sprite = sprite;
                 resultPortrait.enabled = sprite != null;
-                resultCap.text = st.firstCatch ? "山海经录 · " + def.name + "之名已录" : def.name + " · 再 战 告 捷";
+                resultPortrait.color = missingPic ? MobTint(def.key) : Color.white;
+                resultCap.text = def.mob ? def.name + " · 已 击 退"
+                    : (st.firstCatch ? "山海经录 · " + def.name + "之名已录" : def.name + " · 再 战 告 捷");
             }
 
             var sb = new StringBuilder();
@@ -710,13 +775,24 @@ namespace Shanhai
                 sb.Append("\n气血保留：").Append(st.playerHp).Append(" / ").Append(st.playerHpMax)
                   .Append("　<color=#9A9A9A>（带入下一场；休息或进食可回复）</color>");
             }
+            else if (storyMode)
+            {
+                sb.Append("你败下阵来……\n故事将退回上一处 checkpoint，可整装后再来。\n")
+                  .Append("<color=#9A9A9A>气血仅余 ").Append(PlayerStats.Hp).Append(" / ").Append(st.playerHpMax)
+                  .Append("；出战后可在归庐休息回满气血与体力，或食用食物回复。</color>");
+            }
             else
             {
                 int coins = PlayerStats.Coins;
                 int after = Mathf.FloorToInt(coins * 0.9f);
-                sb.Append("昏迷中……你被路人抬回了招摇村。\n散失了一成铜钱（-").Append(coins - after).Append(" 文），气血耗尽而败。\n")
-                  .Append("<color=#9A9A9A>醒来后气血仅余 ").Append(PlayerStats.Hp).Append(" / ").Append(st.playerHpMax)
-                  .Append("；可在归庐休息回满气血与体力，或食用食物回复。</color>");
+                if (GameSettings.IsEasy)
+                    sb.Append("昏迷中……你被路人抬回了招摇村。\n轻松难度：没有散失铜钱，气血耗尽而败。\n")
+                      .Append("<color=#9A9A9A>醒来后气血仅余 ").Append(PlayerStats.Hp).Append(" / ").Append(st.playerHpMax)
+                      .Append("；可在归庐休息回满气血与体力，或食用食物回复。</color>");
+                else
+                    sb.Append("昏迷中……你被路人抬回了招摇村。\n散失了一成铜钱（-").Append(coins - after).Append(" 文），气血耗尽而败。\n")
+                      .Append("<color=#9A9A9A>醒来后气血仅余 ").Append(PlayerStats.Hp).Append(" / ").Append(st.playerHpMax)
+                      .Append("；可在归庐休息回满气血与体力，或食用食物回复。</color>");
             }
             resultBody.text = sb.ToString();
             resultPanel.gameObject.SetActive(true);
@@ -729,6 +805,19 @@ namespace Shanhai
             bool won = st != null && st.phase == BattleManager.Phase.Won;
             string key = st != null ? st.Def.key : null;
             if (resultPanel != null) resultPanel.gameObject.SetActive(false);
+            if (storyMode)
+            {
+                var cb = storyCallback;
+                storyCallback = null;
+                if (map != null)
+                {
+                    if (won) map.NotifyBeastCaught(key);
+                    map.RequestSave();
+                }
+                Close();
+                cb?.Invoke(won);
+                return;
+            }
             if (won)
             {
                 if (map != null) map.NotifyBeastCaught(key);
@@ -737,8 +826,8 @@ namespace Shanhai
             }
             else
             {
-                // 气血已在 Lose 中结算为 30%；此处只扣铜钱并送回招摇村
-                PlayerStats.Coins = Mathf.FloorToInt(PlayerStats.Coins * 0.9f);
+                // 气血已在 Lose 中结算（普通 30% / 轻松 50%）；普通难度扣一成铜钱并送回招摇村
+                if (!GameSettings.IsEasy) PlayerStats.Coins = Mathf.FloorToInt(PlayerStats.Coins * 0.9f);
                 if (map != null)
                 {
                     map.RequestSave();

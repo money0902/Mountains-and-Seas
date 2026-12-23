@@ -19,6 +19,10 @@ namespace Shanhai
         public float cooldown = 0.35f;
         [Tooltip("挥击停顿时间（秒）")]
         public float swingTime = 0.15f;
+        [Tooltip("武器挥击范围（世界单位）")]
+        public float weaponRange = 1.85f;
+        [Tooltip("武器挥击冷却（秒）")]
+        public float weaponCooldown = 0.32f;
 
         PlayerController player;
         MapController map;
@@ -75,11 +79,18 @@ namespace Shanhai
                 return;
             }
 
+            // 手持武器：自由挥击（矿洞实时小怪，伤害由武器决定）
+            if (!string.IsNullOrEmpty(selId) && WeaponService.IsWeaponId(selId))
+            {
+                WeaponSwing(selId);
+                return;
+            }
+
             // 农田：锄地 / 播种 / 浇水 / 收获
             var farming = FarmingManager.Instance;
             if (farming != null && farming.TryAct(selId, out bool did))
             {
-                if (did) nextReady = Time.time + cooldown * 0.6f;
+                nextReady = Time.time + (did ? cooldown * 0.6f : cooldown);
                 return;
             }
 
@@ -121,6 +132,53 @@ namespace Shanhai
             PlayerStats.SpendEnergy(cost);
             AudioService.PlaySfx("sfx_swing", 0.55f);
             StartCoroutine(SwingRoutine(node, tool));
+        }
+
+        void WeaponSwing(string weaponId)
+        {
+            nextReady = Time.time + weaponCooldown;
+            Vector2 p = transform.position;
+            Vector2 facing = player != null ? player.FacingDir : Vector2.down;
+            if (player != null)
+            {
+                player.HoldFor(swingTime);
+                if (player.visual != null)
+                {
+                    if (Mathf.Abs(facing.x) >= Mathf.Abs(facing.y))
+                    {
+                        player.visual.SetFrame(2, 0);
+                        player.visual.SetFlip(facing.x < 0f);
+                    }
+                    else
+                    {
+                        player.visual.SetFrame(facing.y > 0f ? 1 : 0, 0);
+                        player.visual.SetFlip(false);
+                    }
+                }
+            }
+            AudioService.PlaySfx("sfx_swing", 0.7f);
+            FxService.Debris(p + facing * 0.8f + Vector2.up * 0.35f, new Color(0.95f, 0.88f, 0.62f), 3, 0.5f);
+
+            int dmg = WeaponService.DamageOf(weaponId);
+            var mobs = FindObjectsOfType<MineMob>();
+            int hits = 0;
+            for (int i = 0; i < mobs.Length; i++)
+            {
+                var m = mobs[i];
+                if (m == null || !m.Alive) continue;
+                Vector2 d = (Vector2)m.transform.position - p;
+                float dist = d.magnitude;
+                if (dist > weaponRange) continue;
+                float dot = dist > 0.05f ? Vector2.Dot(d / dist, facing) : 1f;
+                if (dist > 0.75f && dot < 0.15f) continue;
+                m.TakeHit(dmg, p);
+                hits++;
+            }
+            if (hits > 0)
+            {
+                AudioService.PlaySfx("sfx_hit", 0.8f);
+                if (map != null && map.cameraFollow != null) map.cameraFollow.Shake(0.08f, 0.12f);
+            }
         }
 
         ResourceNode FindTarget()

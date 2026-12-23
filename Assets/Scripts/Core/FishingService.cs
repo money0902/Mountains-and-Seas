@@ -134,24 +134,38 @@ namespace Shanhai
             return list;
         }
 
-        public static FishDef Roll(string spotTag)
+        public static FishDef Roll(string spotTag, bool bait = false)
         {
             var list = Candidates(spotTag);
             if (list.Count == 0) return All[0];
             float total = 0f;
-            for (int i = 0; i < list.Count; i++) total += Mathf.Max(0.01f, list[i].weight);
+            for (int i = 0; i < list.Count; i++) total += Mathf.Max(0.01f, list[i].weight) * (bait ? BaitMul(list[i]) : 1f);
             float r = Random.value * total;
             for (int i = 0; i < list.Count; i++)
             {
-                r -= Mathf.Max(0.01f, list[i].weight);
+                r -= Mathf.Max(0.01f, list[i].weight) * (bait ? BaitMul(list[i]) : 1f);
                 if (r <= 0f) return list[i];
             }
             return list[list.Count - 1];
         }
 
+        /// <summary>鱼饵加成：判定区越窄的稀鱼权重越高。</summary>
+        static float BaitMul(FishDef f)
+        {
+            if (f == null) return 1f;
+            if (f.zoneHalf <= 0.09f) return 3f;
+            if (f.zoneHalf <= 0.115f) return 2.2f;
+            if (f.zoneHalf <= 0.135f) return 1.5f;
+            return 1f;
+        }
+
+        /// <summary>鱼谱收录 6 种以上后鱼竿手感升级：判定区加宽 20%。</summary>
+        public static bool RodUpgraded => CaughtKinds() >= 6;
+
         public static float ZoneHalfOf(FishDef f)
         {
             float half = (f != null ? f.zoneHalf : 0.14f) * FoodBuffService.FishZoneMul;
+            if (RodUpgraded) half *= 1.2f;
             return Mathf.Clamp(half, 0.04f, 0.42f);
         }
 

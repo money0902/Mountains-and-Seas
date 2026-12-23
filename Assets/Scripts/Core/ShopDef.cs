@@ -139,11 +139,15 @@ namespace Shanhai
                     Goods(s, "SD_STRAWBERRY", 240); Goods(s, "SD_WHEAT", 120); Goods(s, "SD_SUNFLOWER", 210);
                     Goods(s, "SD_BLUEBERRY", 270);
                     Goods(s, "TOOL_ROD", 320);
+                    Goods(s, "BAIT", 8); Goods(s, "FERT_BASIC", 30);
+                    Goods(s, "GREENHOUSE", 2500);
                     s.services.Add(ShopFacility.Backpack);
                     break;
                 case "smith":
-                    s.greeting = "铁叔：炉子烧得正旺，矿石、锭子、家伙事儿，都放这儿。";
+                    s.greeting = "铁叔：炉子烧得正旺，矿石、锭子、兵器，都放这儿。下矿记得带把趁手的家伙。";
                     Goods(s, "MIN_COPPER_BAR", 180); Goods(s, "MIN_IRON_BAR", 450);
+                    Goods(s, "WEAPON_SWORD", 120); Goods(s, "WEAPON_COPPER_SWORD", 420);
+                    Goods(s, "WEAPON_IRON_SWORD", 1100); Goods(s, "WEAPON_JADE_SWORD", 3000);
                     s.services.Add(ShopFacility.ToolUpgrade);
                     s.services.Add(ShopFacility.Smelt);
                     s.services.Add(ShopFacility.CrackGeode);
@@ -153,6 +157,8 @@ namespace Shanhai
                     Goods(s, "MAT_WOOD", 6); Goods(s, "MAT_STONE", 6); Goods(s, "MAT_BAMBOO", 12);
                     Goods(s, "MAT_QINGTAN", 18); Goods(s, "MAT_QINGQIU_STONE", 15);
                     Goods(s, "MAT_MIGU_WOOD", 36); Goods(s, "MAT_HARDWOOD", 45);
+                    Goods(s, "SCARECROW", 120); Goods(s, "SPRINKLER_1", 260);
+                    Goods(s, "BED_UPGRADE", 1200); Goods(s, "KITCHEN_UPGRADE", 1500);
                     break;
                 case "curio":
                     s.greeting = "沈先生：总有东西会自己从书页缝里漏出来，你说是不是？";

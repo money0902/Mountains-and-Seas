@@ -55,6 +55,7 @@ namespace Shanhai
         [HideInInspector] public ShopUI shopUI;
         [HideInInspector] public JournalUI journalUI;
         [HideInInspector] public ChatUI chatUI;
+        [HideInInspector] public SettingsUI settingsUI;
         [HideInInspector] public ChestUI chestUI;
         [HideInInspector] public BattleUI battleUI;
         [HideInInspector] public QuestBoardUI questBoardUI;
@@ -62,6 +63,8 @@ namespace Shanhai
         [HideInInspector] public BeastPenUI beastPenUI;
         [HideInInspector] public FishingUI fishingUI;
         [HideInInspector] public FestivalUI festivalUI;
+        [HideInInspector] public MineElevatorUI mineElevatorUI;
+        [HideInInspector] public AnchorUI anchorUI;
         [HideInInspector] public QuestLogUI questLogUI;
         [HideInInspector] public EventPlayer eventPlayer;
         [HideInInspector] public FarmingManager farming;
@@ -93,7 +96,8 @@ namespace Shanhai
             || (battleUI != null && battleUI.IsOpen) || (questBoardUI != null && questBoardUI.IsOpen)
             || (kitchenUI != null && kitchenUI.IsOpen) || (beastPenUI != null && beastPenUI.IsOpen)
             || (fishingUI != null && fishingUI.IsOpen) || (festivalUI != null && festivalUI.IsOpen)
-            || (questLogUI != null && questLogUI.IsOpen);
+            || (mineElevatorUI != null && mineElevatorUI.IsOpen) || (anchorUI != null && anchorUI.IsOpen)
+            || (questLogUI != null && questLogUI.IsOpen) || (settingsUI != null && settingsUI.IsOpen);
         public bool InputBlocked => paused || transitioning || resting || eventPlaying || PanelOpen;
         public bool EventPlaying => eventPlaying;
         public bool NearInteractableOrForage => nearInteractable != null || nearForage != null;
@@ -146,8 +150,14 @@ namespace Shanhai
                 fishingUI.Build(runtimeRoot);
                 festivalUI = runtimeRoot.gameObject.AddComponent<FestivalUI>();
                 festivalUI.Build(runtimeRoot);
+                mineElevatorUI = runtimeRoot.gameObject.AddComponent<MineElevatorUI>();
+                mineElevatorUI.Build(runtimeRoot);
+                anchorUI = runtimeRoot.gameObject.AddComponent<AnchorUI>();
+                anchorUI.Build(runtimeRoot);
                 questLogUI = runtimeRoot.gameObject.AddComponent<QuestLogUI>();
                 questLogUI.Build(runtimeRoot);
+                settingsUI = runtimeRoot.gameObject.AddComponent<SettingsUI>();
+                settingsUI.Build(runtimeRoot);
                 eventPlayer = EventPlayer.Build(runtimeRoot);
             }
             FixOrder();
@@ -172,7 +182,7 @@ namespace Shanhai
         {
             if (bound) return;
             bound = true;
-            if (menuButton != null) menuButton.onClick.AddListener(() => { if (!transitioning && !resting && !PanelOpen) TogglePause(true); });
+            if (menuButton != null) menuButton.onClick.AddListener(() => { if (!transitioning && !resting && !PanelOpen && !eventPlaying) OpenSettings(); });
             if (resumeButton != null) resumeButton.onClick.AddListener(() => TogglePause(false));
             if (replayButton != null) replayButton.onClick.AddListener(ReplayPrologue);
             if (resetButton != null) resetButton.onClick.AddListener(ResetAndRestart);
@@ -215,7 +225,10 @@ namespace Shanhai
             if (beastPenUI != null) beastPenUI.Bind(this);
             if (fishingUI != null) fishingUI.Bind(this);
             if (festivalUI != null) festivalUI.Bind(this);
+            if (mineElevatorUI != null) mineElevatorUI.Bind(this);
+            if (anchorUI != null) anchorUI.Bind(this);
             if (questLogUI != null) questLogUI.Bind(this);
+            if (settingsUI != null) settingsUI.Bind(this);
             HeartEventService.SyncRewardFlags();
             hasHeartGuard = false;
             if (!string.IsNullOrEmpty(mapId)) InventoryManager.SetFlag("visited_" + mapId);
@@ -262,6 +275,13 @@ namespace Shanhai
                 var sp = FindSpawnPoint(spawnId);
                 if (sp != null) spawn = sp.transform.position;
             }
+            string anchorArrive = MapSession.ConsumeAnchor();
+            AnchorDef arrivedAnchor = null;
+            if (!string.IsNullOrEmpty(anchorArrive) && anchorArrive == mapId)
+            {
+                arrivedAnchor = AnchorService.Find(mapId);
+                if (arrivedAnchor != null) spawn = arrivedAnchor.arrivePos;
+            }
             player.boundsMin = playerBoundsMin;
             player.boundsMax = playerBoundsMax;
             player.Teleport(spawn);
@@ -279,6 +299,8 @@ namespace Shanhai
             if (state != null) state.Changed += UpdatePlayerTag;
 
             if (hud != null) hud.RefreshAll();
+            if (hud != null && arrivedAnchor != null)
+                hud.Toast("已抵达" + arrivedAnchor.name + " · " + arrivedAnchor.mapTitle + "（引路人「" + arrivedAnchor.keeper + "」守在锚点旁）");
 
             // 首次进入地图：介绍新的战斗与交互方式（只提示一次）
             if (state != null && !InventoryManager.HasFlag("tip_beast_ui"))
@@ -328,19 +350,23 @@ namespace Shanhai
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
+                if (settingsUI != null && settingsUI.IsOpen) { CloseSettings(); return; }
                 if (battleUI != null && battleUI.IsOpen) { battleUI.Close(); return; }   // 战斗中 Esc = 弃战
                 if (fishingUI != null && fishingUI.IsOpen) { fishingUI.Close(); return; }
                 if (questBoardUI != null && questBoardUI.IsOpen) { questBoardUI.Close(); return; }
                 if (kitchenUI != null && kitchenUI.IsOpen) { kitchenUI.Close(); return; }
                 if (beastPenUI != null && beastPenUI.IsOpen) { beastPenUI.Close(); return; }
                 if (festivalUI != null && festivalUI.IsOpen) { festivalUI.Close(); return; }
+                if (mineElevatorUI != null && mineElevatorUI.IsOpen) { mineElevatorUI.Close(); return; }
+                if (anchorUI != null && anchorUI.IsOpen) { anchorUI.Close(); return; }
                 if (chatUI != null && chatUI.IsOpen) { chatUI.Close(); return; }
                 if (chestUI != null && chestUI.IsOpen) { chestUI.Close(); return; }
                 if (shopUI != null && shopUI.IsOpen) { shopUI.Close(); return; }
                 if (journalUI != null && journalUI.IsOpen) { journalUI.Close(); return; }
                 if (inventoryUI != null && inventoryUI.IsOpen) { inventoryUI.Close(); return; }
                 if (questLogUI != null && questLogUI.IsOpen) { questLogUI.Close(); return; }
-                if (paused) { TogglePause(false); return; }
+                if (paused) { CloseSettings(); return; }
+                if (settingsUI != null) { OpenSettings(); return; }
                 if (pauseRoot != null) { TogglePause(true); return; }
             }
             if (paused) return;
@@ -349,6 +375,7 @@ namespace Shanhai
                 || (battleUI != null && battleUI.IsOpen) || (questBoardUI != null && questBoardUI.IsOpen)
                 || (kitchenUI != null && kitchenUI.IsOpen) || (beastPenUI != null && beastPenUI.IsOpen)
                 || (fishingUI != null && fishingUI.IsOpen) || (festivalUI != null && festivalUI.IsOpen)
+                || (mineElevatorUI != null && mineElevatorUI.IsOpen) || (anchorUI != null && anchorUI.IsOpen)
                 || (questLogUI != null && questLogUI.IsOpen);
 
             // J：任务日志（星露谷式，汇总所有任务）
@@ -539,15 +566,47 @@ namespace Shanhai
                 if (hud != null) hud.Toast("「" + (def != null ? def.name : slot.id) + "」不适合当礼物。");
                 return;
             }
-            if (VillagerService.TryGift(idx, slot.id, out int gained, out bool loved, out bool disliked, out string msg))
+            if (VillagerService.TryGift(idx, slot.id, out int gained, out GiftTier tier, out string msg))
             {
                 InventoryManager.RemoveAt(InventoryManager.SelectedIndex, 1);
-                if (hud != null) hud.Toast(msg);
+                Color col = gained >= 0 ? new Color(0.31f, 0.72f, 0.48f) : new Color(0.78f, 0.30f, 0.27f);
+                if (hud != null)
+                {
+                    hud.Toast(msg);
+                    hud.ShowFloatingText(npc.transform.position + Vector3.up * 1.5f, (gained >= 0 ? "+" : "") + gained + " 好感", col);
+                }
+                string sfx = tier == GiftTier.Loves ? "sfx_gift" : (tier == GiftTier.Hates ? "sfx_error" : tier == GiftTier.Dislikes ? "sfx_error" : "sfx_pickup");
+                AudioService.PlaySfx(sfx, 0.85f);
                 RequestSave();
+                if (GameSettings.AiGiftLines && AiChatService.IsConfigured)
+                    StartCoroutine(AiGiftLineRoutine(idx, slot.id, tier));
             }
             else if (hud != null && !string.IsNullOrEmpty(msg))
             {
                 hud.Toast(msg);
+            }
+        }
+
+        IEnumerator AiGiftLineRoutine(int idx, string itemId, GiftTier tier)
+        {
+            string line = null;
+            yield return AiChatService.GiftLine(idx, GameStateManager.EnsureInstance().nickname, ItemDatabase.FullName(itemId),
+                VillagerService.GiftTierName(tier), r => { line = r; });
+            if (!string.IsNullOrWhiteSpace(line) && hud != null) hud.Toast(VillagerService.Get(idx).name + "：「" + line + "」");
+        }
+
+        /// <summary>在对应村民头顶飘一条字（聊天好感变化用）。</summary>
+        public void ShowNpcFloat(int npcIndex, string text, Color color)
+        {
+            if (hud == null) return;
+            var all = FindObjectsOfType<Interactable>();
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && all[i].kind == InteractKind.Chat && all[i].npcIndex == npcIndex)
+                {
+                    hud.ShowFloatingText(all[i].transform.position + Vector3.up * 1.6f, text, color);
+                    return;
+                }
             }
         }
 
@@ -655,18 +714,58 @@ namespace Shanhai
             if (hud != null) hud.ShowNotice(title, text);
         }
 
-        // ------------------------------------------------------------ 暂停
+        // ------------------------------------------------------------ 暂停 / 设置
         public void TogglePause(bool value)
         {
             if (transitioning || resting) return;
-            if (value)
-            {
-                CloseAllPanels(null);
-            }
-            paused = value;
-            if (pauseRoot != null) pauseRoot.SetActive(value);
+            if (value) OpenSettings();
+            else CloseSettings();
+        }
+
+        public void OpenSettings()
+        {
+            if (transitioning || resting || eventPlaying) return;
+            if (battleUI != null && battleUI.IsOpen) return;
+            CloseAllPanels(settingsUI);
+            paused = true;
+            if (pauseRoot != null) pauseRoot.SetActive(false);
+            if (settingsUI != null) settingsUI.Open();
             FixOrder();
             RefreshInputState();
+        }
+
+        public void CloseSettings()
+        {
+            if (settingsUI != null && settingsUI.IsOpen) settingsUI.Close();
+            paused = false;
+            if (pauseRoot != null) pauseRoot.SetActive(false);
+            FixOrder();
+            RefreshInputState();
+        }
+
+        /// <summary>设置页点「继续游戏 / × / 点遮罩」后由 SettingsUI 回调。</summary>
+        public void OnSettingsClosed()
+        {
+            paused = false;
+            if (pauseRoot != null) pauseRoot.SetActive(false);
+            FixOrder();
+            RefreshInputState();
+        }
+
+        /// <summary>设置页点「回到标题」：保存当前档并回 Main 场景显示标题页。</summary>
+        public void ReturnToTitle()
+        {
+            Time.timeScale = 1f;
+            if (state != null) state.Save();
+            MapSession.ReturnToTitle = true;
+            MapSession.PendingSpawnId = null;
+            AudioService.StopBgm();
+            SceneManager.LoadScene(mainScene);
+        }
+
+        public void QuitFromSettings()
+        {
+            QuitGame();
         }
 
         // ------------------------------------------------------------ 手札 / 聊天 / 木箱
@@ -726,6 +825,18 @@ namespace Shanhai
                 if (state != null) state.Save();
                 toast = "主线完成：「" + (info != null ? info.title : "第" + scene.chapter + "章") + "」 酬劳 "
                     + (info != null ? info.rewardCoins + " 文 · 阿禾好感 +" + gained : "");
+                // 章末回顾卡：本章纪要 + 已收异兽 + 下一章预告
+                if (eventPlayer != null && info != null)
+                {
+                    var next = VillageQuestService.Info(scene.chapter + 1);
+                    string recap = (info.desc ?? "") + "\n<color=#E8C060>本章目标</color>　" + (info.objective ?? "")
+                        + "\n<color=#E8C060>山海经录</color>　已收异兽 " + BeastService.CaughtCount + " / " + BeastService.Total;
+                    string nextLine = next != null
+                        ? "下一章预告　〈" + next.title + "〉\n" + next.desc
+                        : "南山卷九章至此终卷，山海经录的墨色稳住了。";
+                    yield return eventPlayer.ShowSummaryCard(info.title + " · 本章纪要", recap, nextLine,
+                        scene.chapter >= VillageQuestService.LastStage ? "完 卷" : "继 续");
+                }
             }
             else
             {
@@ -767,12 +878,21 @@ namespace Shanhai
             if (beastPenUI != null && beastPenUI != except && beastPenUI.IsOpen) beastPenUI.Close();
             if (fishingUI != null && fishingUI != except && fishingUI.IsOpen) fishingUI.Close();
             if (festivalUI != null && festivalUI != except && festivalUI.IsOpen) festivalUI.Close();
+            if (mineElevatorUI != null && mineElevatorUI != except && mineElevatorUI.IsOpen) mineElevatorUI.Close();
+            if (anchorUI != null && anchorUI != except && anchorUI.IsOpen) anchorUI.Close();
             if (questLogUI != null && questLogUI != except && questLogUI.IsOpen) questLogUI.Close();
+            if (settingsUI != null && settingsUI != except && settingsUI.IsOpen) settingsUI.Close();
         }
 
         public void OpenQuestBoard()
         {
             if (transitioning || resting || questBoardUI == null) return;
+            if (!QuestBoardService.IsUnlocked)
+            {
+                if (hud != null) hud.Toast("公告栏尚未开放：完成主线第一章后，阿禾会把村里的委托托付给你。");
+                AudioService.PlaySfx("sfx_error", 0.8f);
+                return;
+            }
             CloseAllPanels(questBoardUI);
             questBoardUI.Open();
         }
@@ -798,6 +918,102 @@ namespace Shanhai
             festivalUI.Open();
         }
 
+        public void OpenAnchor(string fromMapId)
+        {
+            if (transitioning || resting || eventPlaying || anchorUI == null || inMine) return;
+            CloseAllPanels(anchorUI);
+            anchorUI.Open(string.IsNullOrEmpty(fromMapId) ? mapId : fromMapId);
+        }
+
+        /// <summary>锚点传送：付 5 文后由引路人提灯带路，播一小段引路动画再切到目标地图的锚点旁。</summary>
+        public void StartAnchorTravel(string fromMapId, string toMapId)
+        {
+            if (transitioning || resting || eventPlaying) return;
+            if (!AnchorService.CanTeleport(fromMapId, toMapId, out string reason))
+            {
+                if (hud != null) hud.Toast(reason);
+                AudioService.PlaySfx("sfx_error", 0.7f);
+                return;
+            }
+            var to = AnchorService.Find(toMapId);
+            if (to == null) return;
+            int cost = AnchorService.Cost(fromMapId, toMapId);
+            if (!PlayerStats.SpendCoins(cost))
+            {
+                if (hud != null) hud.Toast("铜钱不足（传送需要 " + cost + " 文）。");
+                AudioService.PlaySfx("sfx_error", 0.7f);
+                return;
+            }
+            CloseAllPanels(null);
+            StartCoroutine(AnchorTravelRoutine(fromMapId, to, cost));
+        }
+
+        IEnumerator AnchorTravelRoutine(string fromMapId, AnchorDef to, int cost)
+        {
+            transitioning = true;
+            paused = false;
+            Time.timeScale = 1f;
+            if (hud != null)
+            {
+                hud.SetPrompt(null);
+                hud.Toast("付了 " + cost + " 文，引路人提着灯在前头领路……");
+            }
+            RefreshInputState();
+            AudioService.PlaySfx("sfx_coin", 0.7f);
+
+            var from = AnchorService.Find(fromMapId);
+            Vector2 guideStart = from != null ? from.pos : (player != null ? (Vector2)player.transform.position : Vector2.zero);
+            Vector2 dir = Vector2.up;
+            Vector2 pStart = player != null ? (Vector2)player.transform.position : guideStart;
+
+            var guideGo = new GameObject("AnchorGuideWalk");
+            guideGo.transform.position = new Vector3(guideStart.x, guideStart.y, 0f);
+            var gsr = guideGo.AddComponent<SpriteRenderer>();
+            gsr.sprite = PixelArt.Npc(from != null ? from.npcIndex : 0, 1);
+            gsr.sortingOrder = 5000;
+            var lamp = new GameObject("Lamp");
+            lamp.transform.SetParent(guideGo.transform, false);
+            lamp.transform.localPosition = new Vector3(0.42f, 0.5f, 0f);
+            var lsr = lamp.AddComponent<SpriteRenderer>();
+            lsr.sprite = PixelArt.Hud("ink_dot");
+            lsr.color = new Color(1f, 0.84f, 0.42f, 0.95f);
+            lsr.sortingOrder = 5001;
+            lsr.transform.localScale = Vector3.one * 0.9f;
+
+            if (fader != null)
+                fader.ShowCaption((from != null ? from.keeper + "提着引路灯，领你往" : "引路人提着灯，领你往") + to.name + "走去……");
+
+            float dur = 1.3f;
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.unscaledDeltaTime;
+                float k = Mathf.Clamp01(t / dur);
+                float walk = Mathf.SmoothStep(0f, 1f, k);
+                Vector2 gp = guideStart + dir * (2.4f * walk) + Vector2.up * (Mathf.Sin(t * 18f) * 0.04f);
+                if (guideGo != null) guideGo.transform.position = new Vector3(gp.x, gp.y, 0f);
+                if (lsr != null) lsr.color = new Color(1f, 0.84f, 0.42f, 0.75f + 0.2f * Mathf.Sin(t * 9f));
+                if (player != null)
+                {
+                    Vector2 pp = Vector2.Lerp(pStart, guideStart + dir * 1.9f, walk);
+                    player.Teleport(pp);
+                    if (player.visual != null)
+                    {
+                        player.visual.SetFrame(1, 0);
+                        player.visual.SetFlip(false);
+                    }
+                }
+                yield return null;
+            }
+            if (guideGo != null) Destroy(guideGo);
+
+            if (fader != null) yield return fader.FadeOut(0.45f);
+            if (state != null) state.Save();
+            MapSession.PendingSpawnId = null;
+            MapSession.PendingAnchor = to.mapId;
+            SceneManager.LoadScene(to.scene);
+        }
+
         public void StartFishing(string spotTag, string label)
         {
             if (transitioning || resting || fishingUI == null) return;
@@ -813,7 +1029,9 @@ namespace Shanhai
                 AudioService.PlaySfx("sfx_error");
                 return;
             }
-            var fish = FishingService.Roll(spotTag);
+            bool bait = InventoryManager.CountOf("BAIT") > 0;
+            if (bait) InventoryManager.Remove("BAIT", 1);
+            var fish = FishingService.Roll(spotTag, bait);
             if (fish == null)
             {
                 if (hud != null) hud.Toast("这片水面静悄悄的，什么也没有。");
@@ -821,13 +1039,30 @@ namespace Shanhai
             }
             CloseAllPanels(fishingUI);
             PlayerStats.SpendEnergy(FishingService.EnergyCost);
-            fishingUI.Open(spotTag, label, fish);
+            fishingUI.Open(spotTag, label, fish, bait);
         }
 
         // ------------------------------------------------------------ B3 堂庭矿洞
         public void EnterMine(int depth)
         {
             if (transitioning || resting || inMine) return;
+            // 第一次下矿且身上没有任何兵器时，在矿洞口捡到一把桃木剑
+            if (WeaponService.BestOwned() == null)
+            {
+                if (InventoryManager.TryAdd("WEAPON_SWORD", 1))
+                {
+                    if (hud != null)
+                    {
+                        hud.ToastItem("WEAPON_SWORD", 1);
+                        hud.Toast("矿洞口捡到一把「" + ItemDatabase.FullName("WEAPON_SWORD") + "」——选中它后按 F / 空格 / 鼠标左键即可挥击小怪。");
+                    }
+                    RequestSave();
+                }
+                else if (hud != null)
+                {
+                    hud.Toast("背包已满，腾出一格才能在矿洞口带上「" + ItemDatabase.FullName("WEAPON_SWORD") + "」。");
+                }
+            }
             StartCoroutine(MineBuildRoutine(depth));
         }
 
@@ -836,6 +1071,91 @@ namespace Shanhai
             if (transitioning || resting || !inMine) return;
             if (MineManager.CurrentDepth >= MineManager.MaxDepth) return;
             StartCoroutine(MineBuildRoutine(MineManager.CurrentDepth + 1));
+        }
+
+        public void MineUseElevator()
+        {
+            if (transitioning || resting || !inMine || mineElevatorUI == null) return;
+            if (MineManager.HighestElevator() <= 0)
+            {
+                if (hud != null) hud.Toast("电梯井还没通灵火：挖到第 " + MineManager.ElevatorStep + " 层解锁电梯。");
+                AudioService.PlaySfx("sfx_error", 0.8f);
+                return;
+            }
+            mineElevatorUI.Open();
+        }
+
+        public void MineRideElevator(int depth)
+        {
+            if (transitioning || resting || !inMine) return;
+            depth = Mathf.Clamp(depth, 1, MineManager.MaxDepth);
+            if (depth == MineManager.CurrentDepth) return;
+            StartCoroutine(MineBuildRoutine(depth));
+        }
+
+        static readonly string[] ChestCurioPool =
+        {
+            "CURI_PAGE", "CURI_XUN", "CURI_DING", "CURI_BI", "CURI_RUB", "CURI_BONE", "CURI_MIRROR", "CURI_BELL"
+        };
+
+        public void MineOpenChest(int depth)
+        {
+            if (transitioning || resting || !inMine) return;
+            var s = state != null ? state : GameStateManager.EnsureInstance();
+            int day = s != null ? s.day : 1;
+            string flag = MineManager.ChestFlag(depth, day);
+            if (InventoryManager.HasFlag(flag))
+            {
+                if (hud != null) hud.Toast("这只宝箱今日已经打开过了，明日会重新封好。");
+                return;
+            }
+            float roll = Random.value;
+            string msg;
+            if (roll < 0.30f)
+            {
+                int coins = Mathf.RoundToInt(40 + depth * 8 + Random.Range(0, 20) * 0.5f);
+                PlayerStats.AddCoins(coins);
+                msg = "打开矿洞宝箱：得到 " + coins + " 文铜钱！";
+            }
+            else if (roll < 0.56f)
+            {
+                string[] ores = depth <= 5
+                    ? new[] { "MIN_COPPER", "MIN_IRON", "MIN_QUARTZ", "MIN_GEODE" }
+                    : depth <= 10
+                        ? new[] { "MIN_IRON", "MIN_GOLD", "MIN_MICA", "MIN_GEODE", "MIN_WHITE_JADE" }
+                        : new[] { "MIN_GOLD", "MIN_CINNABAR", "MIN_WHITE_JADE", "MIN_FIVE_JADE", "MIN_GEODE" };
+                string a = ores[Random.Range(0, ores.Length)];
+                string b = ores[Random.Range(0, ores.Length)];
+                int na = 1 + Random.Range(0, 2), nb = 1 + Random.Range(0, 2);
+                InventoryManager.TryAdd(a, na);
+                InventoryManager.TryAdd(b, nb);
+                string an = ItemDatabase.FullName(a), bn = ItemDatabase.FullName(b);
+                msg = "打开矿洞宝箱：得到 " + an + "×" + na + (a == b ? "" : "、" + bn + "×" + nb) + "！";
+            }
+            else if (roll < 0.70f)
+            {
+                string wid = WeaponService.RollChestWeapon(depth);
+                if (InventoryManager.TryAdd(wid, 1))
+                    msg = "打开矿洞宝箱：得到兵器「" + ItemDatabase.FullName(wid) + "」（伤害 " + WeaponService.DamageOf(wid) + "）！";
+                else
+                {
+                    int coins = 40 + depth * 8;
+                    PlayerStats.AddCoins(coins);
+                    msg = "打开矿洞宝箱：背包已满，只拿到 " + coins + " 文铜钱。";
+                }
+            }
+            else
+            {
+                string cid = ChestCurioPool[Random.Range(0, ChestCurioPool.Length)];
+                int n = depth >= 10 ? 2 : 1;
+                InventoryManager.TryAdd(cid, n);
+                msg = "打开矿洞宝箱：发现一卷古物「" + ItemDatabase.FullName(cid) + "」×" + n + "！";
+            }
+            InventoryManager.SetFlag(flag);
+            MineManager.HideChest();
+            AudioService.PlaySfx("sfx_buy");
+            RequestSave();
+            if (hud != null) hud.Toast(msg);
         }
 
         IEnumerator MineBuildRoutine(int depth)
@@ -913,6 +1233,24 @@ namespace Shanhai
                 var it = MakeRuntime("FishingSpot_" + (fi++), sp.pos, InteractKind.Fishing, "垂钓 · " + sp.label, 2.2f);
                 it.arg = sp.tag;
                 it.title = sp.label;
+                // 水面涟漪 + 浮标，让钓点看得见
+                var ripple = new GameObject("Ripple");
+                ripple.transform.SetParent(it.transform, false);
+                ripple.transform.localPosition = Vector3.zero;
+                var rsr = ripple.AddComponent<SpriteRenderer>();
+                var rsp = PixelArt.Hud("ink_circle");
+                rsr.sprite = rsp;
+                rsr.color = new Color(0.62f, 0.88f, 0.98f, 0.78f);
+                rsr.sortingOrder = Mathf.RoundToInt(-sp.pos.y * 100f) + 1;
+                ripple.transform.localScale = Vector3.one * (rsp != null ? 0.9f : 1f);
+                var bob = new GameObject("Bobber");
+                bob.transform.SetParent(it.transform, false);
+                bob.transform.localPosition = new Vector3(0f, 0.05f, 0f);
+                var bsr = bob.AddComponent<SpriteRenderer>();
+                bsr.sprite = PixelArt.Hud("ink_dot");
+                bsr.color = new Color(0.98f, 0.86f, 0.52f, 1f);
+                bsr.sortingOrder = Mathf.RoundToInt(-sp.pos.y * 100f) + 2;
+                bob.transform.localScale = Vector3.one * (bsr.sprite != null ? 0.55f : 1f);
             }
             if (mapId == "city")
             {
@@ -951,6 +1289,76 @@ namespace Shanhai
                     t.rectTransform.anchoredPosition = new Vector2(-29.0f, 11.7f) / 0.02f;
                 }
             }
+
+            // 驿站锚点：每张地图一位引路人守着锚点（对话可付费传送到其他已到过的驿站）
+            var anchor = AnchorService.Find(mapId);
+            if (anchor != null)
+            {
+                var it = MakeRuntime("AnchorGuide", anchor.pos, InteractKind.Anchor, "与" + anchor.keeper + "交谈 · " + anchor.name + "（锚点传送）", 2.2f);
+                it.arg = mapId;
+                it.title = anchor.name;
+                var spriteGo = new GameObject("Sprite");
+                spriteGo.transform.SetParent(it.transform, false);
+                var sr = spriteGo.AddComponent<SpriteRenderer>();
+                sr.sprite = PixelArt.Npc(anchor.npcIndex, 0);
+                sr.sortingOrder = Mathf.RoundToInt(-anchor.pos.y * 100f);
+                var lampGo = new GameObject("Lantern");
+                lampGo.transform.SetParent(it.transform, false);
+                lampGo.transform.localPosition = new Vector3(0.62f, 0.35f, 0f);
+                var lsr = lampGo.AddComponent<SpriteRenderer>();
+                lsr.sprite = PixelArt.Prop("lantern");
+                lsr.sortingOrder = Mathf.RoundToInt(-anchor.pos.y * 100f) + 1;
+                var labels = transform.Find("WorldLabels");
+                if (labels != null)
+                {
+                    var t = UIFactory.CenterText(labels, "Label_Anchor", anchor.name, 32, Palette.GoldLight, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(520f, 90f), AppFonts.UI, shadow: true);
+                    t.fontStyle = FontStyle.Bold;
+                    t.rectTransform.anchoredPosition = new Vector2(anchor.pos.x, anchor.pos.y + 1.2f) / 0.02f;
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ 剧情内战斗 / 只读回看
+        /// <summary>剧本 @battle：打开战斗界面，结束后回调 onDone(是否胜利)。</summary>
+        public void StartStoryBattle(string beastKey, System.Action<bool> onDone)
+        {
+            if (battleUI == null || !battleUI.gameObject.activeInHierarchy)
+            {
+                onDone?.Invoke(true);
+                return;
+            }
+            if (inventoryUI != null && inventoryUI.IsOpen) inventoryUI.Close();
+            if (journalUI != null && journalUI.IsOpen) journalUI.Close();
+            if (chatUI != null && chatUI.IsOpen) chatUI.Close();
+            if (chestUI != null && chestUI.IsOpen) chestUI.Close();
+            battleUI.OpenStory(beastKey, onDone);
+        }
+
+        /// <summary>手札回看：只读播放一段剧本（不改好感、不发物品配方、不写旗标）。</summary>
+        public void PlayStoryReadOnly(string resourcePath, string title)
+        {
+            if (transitioning || resting || eventPlaying) return;
+            StartCoroutine(StoryReadOnlyRoutine(resourcePath, title));
+        }
+
+        IEnumerator StoryReadOnlyRoutine(string resourcePath, string title)
+        {
+            if (eventPlayer == null || string.IsNullOrEmpty(resourcePath)) yield break;
+            if (journalUI != null && journalUI.IsOpen) journalUI.Close();
+            if (inventoryUI != null && inventoryUI.IsOpen) inventoryUI.Close();
+            eventPlaying = true;
+            RefreshInputState();
+            if (fader != null)
+            {
+                fader.ShowCaption(null);
+                yield return fader.FadeOut(0.15f);
+                yield return fader.FadeIn(0.15f);
+            }
+            yield return eventPlayer.PlayReadOnly(resourcePath, title, this);
+            heartCooldownUntil = Time.unscaledTime + 0.6f;
+            eventPlaying = false;
+            RefreshInputState();
+            ScheduleService.Apply(this);
         }
 
         // ------------------------------------------------------------ 异兽战斗
@@ -964,10 +1372,31 @@ namespace Shanhai
             if (battleUI != null) battleUI.Open(beastKey);
         }
 
-        /// <summary>战斗失败：扣钱已由 BattleUI 处理，这里黑屏送回招摇村。</summary>
+        /// <summary>战斗失败：扣钱已由 BattleUI 处理；矿洞里则被拖回矿洞入口（第 1 层），否则回招摇村。</summary>
         public void OnBattleDefeat()
         {
             if (transitioning) return;
+            if (inMine)
+            {
+                StartCoroutine(MineBuildRoutine(1));
+                if (hud != null) hud.Toast("你在矿道里昏了过去……醒来时已被拖回矿洞入口（第 1 层）。");
+                return;
+            }
+            RequestTransitionTo("Village", null, "昏迷中，被路人抬回了招摇村…", 1.2f);
+        }
+
+        /// <summary>矿洞实时小怪把玩家打倒：气血保留一截，矿洞里被拖回矿洞入口（第 1 层），否则回招摇村。</summary>
+        public void OnMineMobDefeat()
+        {
+            if (transitioning) return;
+            float ratio = GameSettings.IsEasy ? 0.5f : 0.3f;
+            PlayerStats.Hp = Mathf.Min(PlayerStats.MaxHp, Mathf.Max(10, Mathf.FloorToInt(PlayerStats.MaxHp * ratio)));
+            if (inMine)
+            {
+                StartCoroutine(MineBuildRoutine(1));
+                if (hud != null) hud.Toast("你在矿道里昏了过去……醒来时已被拖回矿洞入口（第 1 层）。");
+                return;
+            }
             RequestTransitionTo("Village", null, "昏迷中，被路人抬回了招摇村…", 1.2f);
         }
 
@@ -1082,6 +1511,7 @@ namespace Shanhai
                 yield return new WaitForSeconds(0.8f);
             }
             AudioService.PlaySfx("sfx_sleep");
+            int spentDay = state != null ? state.day : 1;
             PlayerStats.Rest();
             ResourceNode.RegrowAll();
             if (state != null) state.day = Mathf.Max(1, state.day + 1);
@@ -1090,6 +1520,7 @@ namespace Shanhai
             BeastPenService.OnNewDay();
             MineManager.OnNewDay();
             FoodBuffService.Clear();
+            ShopService.OnNewDay();
             ShopService.RefreshCurioStock(true);
             ScheduleService.Apply(this);
             AudioService.RefreshBgm();
@@ -1105,7 +1536,14 @@ namespace Shanhai
             {
                 hud.RefreshAll();
                 if (currentRoom != null && !string.IsNullOrEmpty(currentRoom.title)) hud.ShowAreaTitle(currentRoom.title);
-                string dateLine = SeasonWeatherService.DateWeatherText + (SeasonWeatherService.IsRainy ? " · 雨水浇透了田地" : "");
+            }
+            // 先合上今日小结，再弹新一天的横幅（反过来会被小结卡片遮住）
+            if (eventPlayer != null)
+                yield return eventPlayer.ShowSummaryCard("今日小结 · 第 " + spentDay + " 天", DayLedgerText(), "新的一天开始了。", "合 上");
+            PlayerStats.ResetDayLedger();
+            if (hud != null)
+            {
+                string dateLine = SeasonWeatherService.DateWeatherText + (SeasonWeatherService.IsRainy ? " · 雨水浇透了田地" : "") + " · 已自动存档";
                 string sub = "";
                 string tb = VillagerService.TodayBirthdayNames();
                 if (!string.IsNullOrEmpty(tb)) sub = "今日是 " + tb + " 的生辰！";
@@ -1114,11 +1552,30 @@ namespace Shanhai
                     string tmr = VillagerService.TomorrowBirthdayNames();
                     if (!string.IsNullOrEmpty(tmr)) sub = "明日是 " + tmr + " 的生辰。";
                 }
+                // 季节提醒：今日刚换季 / 明日换季
+                if (SeasonWeatherService.DayOfSeason == 1)
+                    sub += (sub.Length > 0 ? "　" : "") + "已入" + SeasonWeatherService.SeasonName + "季，非本季作物会枯萎。";
+                else if (SeasonWeatherService.DayOfSeason == SeasonWeatherService.DaysPerSeason)
+                {
+                    int nextSeason = (SeasonWeatherService.SeasonIndex + 1) % SeasonWeatherService.SeasonsPerYear;
+                    sub += (sub.Length > 0 ? "　" : "") + "明日换季（" + SeasonWeatherService.SeasonNames[nextSeason] + "季），请收好不适宜的作物。";
+                }
                 var fest = FestivalService.Today;
                 if (fest != null) sub += (sub.Length > 0 ? "　" : "") + "今日祭典：" + fest.name + "（街心小广场 9:00–17:00）";
                 hud.ShowDayBanner(dateLine, sub);
                 hud.Toast(string.IsNullOrEmpty(toast) ? "一觉醒来，体力与气血已回满。" : toast);
             }
+        }
+
+        string DayLedgerText()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("收入　+" ).Append(PlayerStats.DayIncome).Append(" 文\n");
+            sb.Append("支出　-").Append(PlayerStats.DaySpend).Append(" 文\n");
+            sb.Append("好感　+").Append(PlayerStats.DayAffUp);
+            if (PlayerStats.DayAffDown > 0) sb.Append("　-").Append(PlayerStats.DayAffDown);
+            sb.Append("\n现有铜钱　").Append(PlayerStats.Coins).Append(" 文");
+            return sb.ToString();
         }
 
         // 次日 2:00 仍未睡：晕倒在野外，掉些铜钱，醒来已是第二天清晨、体力气血减半
@@ -1139,6 +1596,7 @@ namespace Shanhai
             var s = GameStateManager.Instance;
             int halfEnergy = Mathf.Max(10, PlayerStats.Energy / 2);
             int halfHp = Mathf.Max(10, PlayerStats.Hp / 2);
+            int spentDay = s != null ? s.day : 1;
             if (s != null) s.day = Mathf.Max(1, s.day + 1);
             TimeService.ResetMorning();
             PlayerStats.Energy = halfEnergy;
@@ -1148,6 +1606,7 @@ namespace Shanhai
             BeastPenService.OnNewDay();
             MineManager.OnNewDay();
             FoodBuffService.Clear();
+            ShopService.OnNewDay();
             ShopService.RefreshCurioStock(true);
             ScheduleService.Apply(this);
             AudioService.RefreshBgm();
@@ -1159,10 +1618,13 @@ namespace Shanhai
             }
             resting = false;
             RefreshInputState();
+            if (hud != null) hud.RefreshAll();
+            if (eventPlayer != null)
+                yield return eventPlayer.ShowSummaryCard("今日小结 · 第 " + spentDay + " 天", DayLedgerText(), "昨夜晕倒在野外，醒来已是清晨。", "合 上");
+            PlayerStats.ResetDayLedger();
             if (hud != null)
             {
-                hud.RefreshAll();
-                hud.ShowDayBanner(SeasonWeatherService.DateWeatherText, "昨夜体力不支晕了过去……" + (lost > 0 ? "醒来时少了 " + lost + " 文。" : ""));
+                hud.ShowDayBanner(SeasonWeatherService.DateWeatherText + " · 已自动存档", "昨夜体力不支晕了过去……" + (lost > 0 ? "醒来时少了 " + lost + " 文。" : ""));
                 hud.Toast("你眼前一黑晕了过去……" + (lost > 0 ? "掉了 " + lost + " 文，" : "") + "体力与气血只剩一半。");
             }
         }

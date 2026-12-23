@@ -9,8 +9,24 @@ namespace Shanhai
     /// </summary>
     public static class AudioService
     {
-        public static float SfxVolume = 0.75f;
-        public static float BgmVolume = 0.32f;
+        static float sfxVolume = 0.75f;
+        static float bgmVolume = 0.32f;
+
+        public static float SfxVolume
+        {
+            get => sfxVolume;
+            set => sfxVolume = Mathf.Clamp01(value);
+        }
+
+        public static float BgmVolume
+        {
+            get => bgmVolume;
+            set
+            {
+                bgmVolume = Mathf.Clamp01(value);
+                if (bgm != null) bgm.volume = bgmVolume;
+            }
+        }
 
         static AudioSource[] pool;
         static AudioSource bgm;

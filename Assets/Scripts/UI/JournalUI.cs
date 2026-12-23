@@ -63,9 +63,12 @@ namespace Shanhai
         int currentTab = TabProfile;
         Text headerInfo;
 
-        // ---------- 章节页（南山卷 9 章）
-        class ChapterCard { public Image bg; public Text head; public Text name; public Text status; }
+        // ---------- 章节页（南山卷 9 章 + 心事件回看）
+        class ChapterCard { public Image bg; public Text head; public Text name; public Text status; public Button introBtn, outroBtn; }
         readonly ChapterCard[] chapterCards = new ChapterCard[VillageQuestService.LastStage];
+        class HeRow { public Button btn; public Text label; public int npc; }
+        readonly HeRow[] heRows = new HeRow[VillagerService.Count];
+        Text chapterHint;
 
         // ---------- 个人页
         readonly Image[] previewLayers = new Image[3];
@@ -75,7 +78,7 @@ namespace Shanhai
         // ---------- 地图页
         Image mapImage;
         RectTransform mapImageRt;
-        Text mapAreaName, mapAreaInfo;
+        Text mapAreaName, mapAreaInfo, mapHintText;
         Button[] areaButtons;
         Text[] areaLabels;
         string viewingArea = "village";
@@ -283,10 +286,10 @@ namespace Shanhai
         // ============================================================ 个人页
         Text AddStatRow(Transform parent, float y, string label)
         {
-            UIFactory.Text(parent, "L_" + label, label, 24, Palette.WithAlpha(Palette.ParchmentLight, 0.7f), TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40f, y), new Vector2(240f, 40f), font);
-            var v = UIFactory.Text(parent, "V_" + label, "", 25, Palette.ParchmentLight, TextAnchor.MiddleRight,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-40f, y), new Vector2(420f, 40f), font, false, FontStyle.Bold);
+            UIFactory.Text(parent, "L_" + label, label, 22, Palette.WithAlpha(Palette.ParchmentLight, 0.7f), TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(36f, y), new Vector2(220f, 34f), font);
+            var v = UIFactory.Text(parent, "V_" + label, "", 22, Palette.ParchmentLight, TextAnchor.MiddleRight,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-36f, y), new Vector2(500f, 34f), font, false, FontStyle.Bold);
             profValues.Add(v);
             return v;
         }
@@ -319,8 +322,8 @@ namespace Shanhai
                 new Vector2(232f, -36f), new Vector2(770f, 610f));
             right.type = Image.Type.Sliced;
             right.raycastTarget = false;
-            string[] labels = { "名号", "身份", "所在", "时日", "天时", "铜钱", "气血", "体力", "行囊", "工具", "山海经图鉴", "乡邻" };
-            for (int i = 0; i < labels.Length; i++) AddStatRow(right.transform, -12f - i * 47f, labels[i]);
+            string[] labels = { "名号", "身份", "所在", "时日", "天时", "铜钱", "气血", "体力", "行囊", "工具", "山海经图鉴", "图鉴·异兽", "鱼谱", "菜谱", "乡邻" };
+            for (int i = 0; i < labels.Length; i++) AddStatRow(right.transform, -6f - i * 38f, labels[i]);
         }
 
         void RefreshProfile()
@@ -368,7 +371,10 @@ namespace Shanhai
                 PlayerStats.Energy + " / " + PlayerStats.MaxEnergy,
                 used + " / " + cap + " 格",
                 PlayerStats.ToolName(ToolKind.Axe) + " · " + PlayerStats.ToolName(ToolKind.Pick) + " · 锄头",
-                "已录 " + discovered + " / " + total + " 件",
+                "已录 " + discovered + " / " + total + " 件　·　第 " + s.day + " 天",
+                BeastService.CaughtCount + " / " + BeastService.Total + " 只",
+                FishingService.CaughtKinds() + " / " + FishingService.All.Length + " 种" + (FishingService.RodUpgraded ? " · 竿已升级" : ""),
+                KitchenService.UnlockedCount() + " / " + KitchenService.Recipes.Length + " 道",
                 "已识 " + met + " / " + VillagerService.Count + " 人　·　今日已聊 " + talked + " 人",
             };
             for (int i = 0; i < profValues.Count && i < vals.Length; i++) profValues[i].text = vals[i];
@@ -401,8 +407,8 @@ namespace Shanhai
 
             mapAreaName = UIFactory.CenterText(page.transform, "AreaName", "", 38, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(530f, 260f), new Vector2(240f, 46f), font, false, FontStyle.Bold);
             mapAreaInfo = UIFactory.CenterText(page.transform, "AreaInfo", "", 20, Palette.InkSoft, TextAnchor.UpperLeft, new Vector2(530f, -160f), new Vector2(244f, 160f), font, false, FontStyle.Normal, 1.3f);
-            UIFactory.CenterText(page.transform, "MapHint", "点上方按钮切换已到过的区域\n红色圆点为当前所在\n金色圆点为地标", 17, Palette.InkSoft, TextAnchor.UpperLeft,
-                new Vector2(530f, -310f), new Vector2(244f, 80f), font, false, FontStyle.Normal, 1.25f);
+            mapHintText = UIFactory.CenterText(page.transform, "MapHint", "", 17, Palette.InkSoft, TextAnchor.UpperLeft,
+                new Vector2(530f, -310f), new Vector2(244f, 90f), font, false, FontStyle.Normal, 1.25f);
 
             areaButtons = new Button[Areas.Length];
             areaLabels = new Text[Areas.Length];
@@ -467,6 +473,15 @@ namespace Shanhai
                     UIFactory.CenterText(mapImageRt, "PoiLabel" + i, pname, 18, Palette.ParchmentLight, TextAnchor.MiddleCenter,
                         pos + new Vector2(0f, 22f), new Vector2(200f, 26f), font, shadow: true, style: FontStyle.Bold);
                 }
+                var anchor = AnchorService.Find(area.id);
+                if (anchor != null)
+                {
+                    Vector2 apos = new Vector2(anchor.pos.x / area.halfW * (w * 0.5f), anchor.pos.y / area.halfH * (h * 0.5f));
+                    var adot = UIFactory.CenterImage(mapImageRt, "AnchorMark", PixelArt.Hud("marker_poi"), new Color(1f, 0.72f, 0.28f, 1f), apos, new Vector2(24f, 24f));
+                    adot.raycastTarget = false;
+                    UIFactory.CenterText(mapImageRt, "AnchorLabel", anchor.name, 18, new Color(1f, 0.86f, 0.5f, 1f), TextAnchor.MiddleCenter,
+                        apos + new Vector2(0f, -24f), new Vector2(220f, 26f), font, shadow: true, style: FontStyle.Bold);
+                }
                 if (map != null && map.player != null && area.id == map.mapId && map.CurrentRoom == null)
                 {
                     Vector2 wp = map.player.transform.position;
@@ -481,6 +496,14 @@ namespace Shanhai
             mapAreaName.text = area.name;
             bool here = map != null && area.id == map.mapId;
             mapAreaInfo.text = (here ? "【当前所在】\n" : (unlocked ? "【已到过】\n" : "【未至】\n")) + area.desc;
+            string hint = "点上方按钮切换已到过的区域\n红色圆点为当前所在\n金色圆点为地标 · 暖黄圆点为驿站锚点";
+            if (unlocked && area.id == "tangting")
+            {
+                var elevs = MineManager.UnlockedElevators();
+                string elevText = elevs.Count == 0 ? "未解锁（第 5 层）" : string.Join("/", System.Array.ConvertAll(elevs.ToArray(), x => "第" + x + "层"));
+                hint = "矿洞电梯：" + elevText + "\n矿洞宝箱：每 5 层 1 只（每日重置）\n红=当前 · 金=地标 · 暖黄=锚点";
+            }
+            mapHintText.text = hint;
 
             for (int i = 0; i < Areas.Length; i++)
             {
@@ -1124,11 +1147,11 @@ namespace Shanhai
                 new Vector2(-330f, -228f), new Vector2(720f, 28f), font);
 
             var infoBg = UIFactory.CenterImage(page.transform, "CalInfoCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
-                new Vector2(390f, -22f), new Vector2(540f, 606f));
+                new Vector2(390f, -30f), new Vector2(540f, 640f));
             infoBg.type = Image.Type.Sliced;
             infoBg.raycastTarget = false;
-            UIFactory.CenterText(infoBg.transform, "InfoTitle", "四 时 日 历", 32, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 262f), new Vector2(460f, 42f), font, false, FontStyle.Bold);
-            calInfo = UIFactory.CenterText(infoBg.transform, "CalInfo", "", 21, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -26f), new Vector2(486f, 500f), font, false, FontStyle.Normal, 1.32f);
+            UIFactory.CenterText(infoBg.transform, "InfoTitle", "四 时 日 历", 30, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 284f), new Vector2(460f, 40f), font, false, FontStyle.Bold);
+            calInfo = UIFactory.CenterText(infoBg.transform, "CalInfo", "", 20, Palette.ParchmentLight, TextAnchor.UpperLeft, new Vector2(0f, -20f), new Vector2(486f, 560f), font, false, FontStyle.Normal, 1.12f);
         }
 
         void RefreshCalendar()
@@ -1195,6 +1218,15 @@ namespace Shanhai
                 else sb.Append("还有 <color=#F2C46A>").Append(f.dayOfSeason - todayDos).Append("</color> 天。");
                 sb.Append("\n");
             }
+
+            sb.Append("\n<color=#F2D48E>【换季】</color>\n");
+            int nextSea = (sea + 1) % SeasonWeatherService.SeasonsPerYear;
+            int daysLeft = SeasonWeatherService.DaysPerSeason - todayDos;
+            if (daysLeft <= 0)
+                sb.Append("<color=#E06A5A>明日换季（").Append(SeasonWeatherService.SeasonNames[nextSea]).Append("季）：非本季作物将枯萎，请提前收好。</color>\n");
+            else
+                sb.Append("距离换季还有 <color=#F2C46A>").Append(daysLeft).Append("</color> 天（").Append(SeasonWeatherService.SeasonNames[nextSea]).Append("季）")
+                  .Append(daysLeft == 1 ? "　·　明日换季，请收好不适宜的作物。" : "。").Append("\n");
 
             sb.Append("\n<color=#F2D48E>【明日提示】</color>\n");
             string tb = VillagerService.TomorrowBirthdayNames();
@@ -1364,44 +1396,94 @@ namespace Shanhai
         void BuildChaptersPage()
         {
             var page = MakePage(TabChapters);
+
+            // 左栏：序章 + 南山卷九章（每章可回看「上 / 下」）
             var card = UIFactory.CenterImage(page.transform, "ChapterCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
-                new Vector2(0f, 150f), new Vector2(1080f, 180f));
+                new Vector2(-360f, 236f), new Vector2(620f, 132f));
             card.type = Image.Type.Sliced;
             card.raycastTarget = false;
-            var badge = UIFactory.CenterImage(card.transform, "NoBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(-445f, 0f), new Vector2(154f, 92f));
+            var badge = UIFactory.CenterImage(card.transform, "NoBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(-230f, 0f), new Vector2(110f, 74f));
             badge.type = Image.Type.Sliced;
             badge.raycastTarget = false;
-            UIFactory.CenterText(badge.transform, "No", "序 章", 28, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, 14f), new Vector2(140f, 36f), font, false, FontStyle.Bold);
-            UIFactory.CenterText(badge.transform, "NoSub", "PROLOGUE", 14, Palette.InkSoft, TextAnchor.MiddleCenter, new Vector2(0f, -18f), new Vector2(140f, 22f), font);
-            UIFactory.CenterText(card.transform, "Name", "坠入山海", 36, Palette.GoldLight, TextAnchor.MiddleLeft, new Vector2(-150f, 44f), new Vector2(440f, 48f), font, false, FontStyle.Bold);
-            UIFactory.CenterText(card.transform, "Desc", "雨夜旧书铺，翻开无字古册，坠入《山海经录》的招摇村。\n书灵云笺引你成为录师，把散落的名字一一录回。", 21, Palette.ParchmentLight, TextAnchor.UpperLeft,
-                new Vector2(-32f, -34f), new Vector2(620f, 66f), font, false, FontStyle.Normal, 1.25f);
-            UIFactory.Button(card.transform, "ReplayButton", "回 看", new Vector2(180f, 60f), new Vector2(0.5f, 0.5f), new Vector2(400f, 0f), font, 28, Palette.White, () =>
+            UIFactory.CenterText(badge.transform, "No", "序 章", 22, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, 10f), new Vector2(100f, 30f), font, false, FontStyle.Bold);
+            UIFactory.CenterText(badge.transform, "NoSub", "PROLOGUE", 12, Palette.InkSoft, TextAnchor.MiddleCenter, new Vector2(0f, -14f), new Vector2(100f, 18f), font);
+            UIFactory.CenterText(card.transform, "Name", "坠入山海", 28, Palette.GoldLight, TextAnchor.MiddleLeft, new Vector2(-64f, 34f), new Vector2(240f, 38f), font, false, FontStyle.Bold);
+            UIFactory.CenterText(card.transform, "Desc", "雨夜旧书铺，翻开无字古册，坠入《山海经录》的招摇村。\n书灵云笺引你成为录师，把散落的名字一一录回。", 17, Palette.ParchmentLight, TextAnchor.UpperLeft,
+                new Vector2(20f, -18f), new Vector2(380f, 50f), font, false, FontStyle.Normal, 1.2f);
+            UIFactory.Button(card.transform, "ReplayButton", "回 看", new Vector2(110f, 46f), new Vector2(0.5f, 0.5f), new Vector2(232f, 0f), font, 22, Palette.White, () =>
             {
                 if (map != null) map.ReplayPrologue();
             }, true, true);
 
-            // 南山卷 9 章：一兽一章，随主线推进点亮
             for (int i = 0; i < chapterCards.Length; i++)
             {
+                int idx = i;
                 int col = i % 3, row = i / 3;
                 var ch = new ChapterCard();
                 var bg = UIFactory.CenterImage(page.transform, "ChCard" + i, UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
-                    new Vector2(-350f + col * 350f, -14f - row * 88f), new Vector2(334f, 80f));
+                    new Vector2(-590f + col * 214f, 70f - row * 92f), new Vector2(204f, 84f));
                 bg.type = Image.Type.Sliced;
                 bg.raycastTarget = false;
                 ch.bg = bg;
-                ch.head = UIFactory.CenterText(bg.transform, "Head", "", 19, Palette.GoldLight, TextAnchor.MiddleLeft,
-                    new Vector2(-92f, 24f), new Vector2(120f, 26f), font, false, FontStyle.Bold);
-                ch.status = UIFactory.CenterText(bg.transform, "Status", "", 18, Palette.GoldLight, TextAnchor.MiddleRight,
-                    new Vector2(74f, 24f), new Vector2(140f, 26f), font, false, FontStyle.Bold);
-                ch.name = UIFactory.CenterText(bg.transform, "Name", "", 22, Palette.ParchmentLight, TextAnchor.MiddleLeft,
-                    new Vector2(0f, -12f), new Vector2(302f, 30f), font, false, FontStyle.Bold);
+                ch.head = UIFactory.CenterText(bg.transform, "Head", "", 16, Palette.GoldLight, TextAnchor.MiddleLeft,
+                    new Vector2(-62f, 26f), new Vector2(84f, 22f), font, false, FontStyle.Bold);
+                ch.status = UIFactory.CenterText(bg.transform, "Status", "", 15, Palette.GoldLight, TextAnchor.MiddleRight,
+                    new Vector2(-4f, 26f), new Vector2(120f, 22f), font, false, FontStyle.Bold);
+                ch.name = UIFactory.CenterText(bg.transform, "Name", "", 16, Palette.ParchmentLight, TextAnchor.MiddleLeft,
+                    new Vector2(-18f, 2f), new Vector2(172f, 24f), font, false, FontStyle.Bold);
+                ch.introBtn = UIFactory.Button(bg.transform, "Intro", "上", new Vector2(44f, 26f), new Vector2(0.5f, 0.5f), new Vector2(-38f, -24f),
+                    font, 15, Palette.White, () => ReplayChapter(idx + 1, false), true, false);
+                ch.outroBtn = UIFactory.Button(bg.transform, "Outro", "下", new Vector2(44f, 26f), new Vector2(0.5f, 0.5f), new Vector2(12f, -24f),
+                    font, 15, Palette.White, () => ReplayChapter(idx + 1, true), true, false);
                 chapterCards[i] = ch;
             }
-            UIFactory.CenterText(page.transform, "ChapterHint", "主线沿南山卷九章推进：每一章收服一只异兽，终章在狐祠深处。", 21, Palette.InkSoft, TextAnchor.MiddleCenter,
-                new Vector2(0f, -288f), new Vector2(1000f, 32f), font);
+
+            chapterHint = UIFactory.CenterText(page.transform, "ChapterHint", "", 18, Palette.InkSoft, TextAnchor.UpperLeft,
+                new Vector2(-360f, -206f), new Vector2(620f, 76f), font, false, FontStyle.Normal, 1.25f);
+
+            // 右栏：心事件回看（15 位村民，已看的可回看）
+            UIFactory.CenterText(page.transform, "HeTitle", "心 事 回 看　（已看过的心事件可重看）", 22, Palette.GoldLight, TextAnchor.MiddleLeft,
+                new Vector2(340f, 292f), new Vector2(560f, 30f), font, false, FontStyle.Bold);
+            for (int n = 0; n < heRows.Length; n++)
+            {
+                int npc = n;
+                var row = new HeRow { npc = n };
+                row.btn = UIFactory.Button(page.transform, "He" + n, "", new Vector2(560f, 32f), new Vector2(0.5f, 0.5f),
+                    new Vector2(340f, 258f - n * 36f), font, 18, Palette.White, () => ReplayLatestHeart(npc), false, false);
+                var lbl = row.btn.GetComponentInChildren<Text>();
+                if (lbl != null)
+                {
+                    lbl.alignment = TextAnchor.MiddleLeft;
+                    lbl.rectTransform.offsetMin = new Vector2(20f, 0f);
+                    lbl.rectTransform.offsetMax = new Vector2(-20f, 0f);
+                }
+                row.label = lbl;
+                heRows[n] = row;
+            }
             RefreshChapters();
+        }
+
+        void ReplayChapter(int stage, bool outro)
+        {
+            var info = VillageQuestService.Info(stage);
+            if (info == null || map == null) return;
+            if (outro && !VillageQuestService.IsStageDone(stage)) return;
+            if (!outro && !VillageQuestService.IsIntroduced(stage)) return;
+            string script = outro ? info.outroScript : info.introScript;
+            map.PlayStoryReadOnly(script, info.title + (outro ? " · 下" : " · 上"));
+        }
+
+        void ReplayLatestHeart(int npc)
+        {
+            if (map == null) return;
+            for (int k = HeartEventService.StageValues.Length - 1; k >= 0; k--)
+            {
+                int stage = HeartEventService.StageValues[k];
+                if (!HeartEventService.IsSeen(npc, stage)) continue;
+                var def = HeartEventService.EventOf(npc, stage);
+                if (def != null) map.PlayStoryReadOnly(def.script, def.title + " · " + VillagerService.Get(npc).name);
+                return;
+            }
         }
 
         void RefreshChapters()
@@ -1444,6 +1526,30 @@ namespace Shanhai
                     card.status.color = Palette.WithAlpha(Palette.ParchmentLight, 0.5f);
                     card.name.color = Palette.WithAlpha(Palette.ParchmentLight, 0.55f);
                 }
+                if (card.introBtn != null) card.introBtn.gameObject.SetActive(intro);
+                if (card.outroBtn != null) card.outroBtn.gameObject.SetActive(done);
+            }
+
+            if (chapterHint != null)
+            {
+                int st = VillageQuestService.Stage;
+                var cur = VillageQuestService.Info(st);
+                if (cur != null) chapterHint.text = "<color=#E8C060>当前目标</color>　" + cur.title + "\n" + cur.objective;
+                else chapterHint.text = "南山卷线索已了，村中事务与手札回看随时可翻。";
+            }
+
+            for (int n = 0; n < heRows.Length; n++)
+            {
+                var row = heRows[n];
+                if (row == null || row.btn == null) continue;
+                string nm = VillagerService.Get(n).name;
+                int seen = HeartEventService.SeenCount(n);
+                bool can = seen > 0;
+                row.btn.interactable = can;
+                row.label.text = can
+                    ? nm + "　已看 " + seen + " / " + HeartEventService.StagesPerNpc + "　·　点击回看最近一段"
+                    : nm + "　尚未看过心事件（好感达到 2 / 4 / 6 / 8 颗心触发）";
+                row.label.color = can ? Palette.ParchmentLight : Palette.WithAlpha(Palette.ParchmentLight, 0.42f);
             }
         }
     }

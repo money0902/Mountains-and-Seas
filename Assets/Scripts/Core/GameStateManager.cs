@@ -25,6 +25,9 @@ namespace Shanhai
         public int growDays;   // 已生长的有效天数（浇水并过夜才 +1）
         public int season = -1; // 种下时的季节（0 春 / 1 夏 / 2 秋 / 3 冬；-1 未记录）
         public bool withered;  // 换季不适宜的作物会枯萎
+        // ---------- v0.5 农事深化 ----------
+        public string fertilizer = ""; // 肥料：FERT_BASIC / FERT_GOOD / FERT_FAST / 空
+        public string deco = "";       // 地块上的设施：SPRINKLER_1/2/3、SCARECROW / 空
     }
 
     [Serializable]
@@ -93,6 +96,10 @@ namespace Shanhai
         public int mineDepth = 1;
         public ChestData[] chests = new ChestData[0];
         public int nextChestId;
+        // ---------- v0.5：AI 对话好感判定（每人每日次数 / 当日净变化 / 当日已判定条数）----------
+        public int[] aiJudgeDay = new int[0];
+        public int[] aiJudgeDelta = new int[0];
+        public int[] aiJudgeCount = new int[0];
     }
 
     /// <summary>
@@ -108,7 +115,7 @@ namespace Shanhai
         public static GameStateManager Instance { get; private set; }
 
         public const int SlotCapacity = 40;
-        public const int PenSlotCount = 3;
+        public const int PenSlotCount = 5;
 
         // 分组标题由 Assets/Editor/GameStateManagerEditor.cs 绘制（带中文标签和下拉选择）
         [Tooltip("勾选后：启动时忽略本地存档，直接以本组件 Inspector 里的状态为准。在下面改动任意字段会自动勾上。")]
@@ -209,6 +216,12 @@ namespace Shanhai
         public ChestData[] chests = new ChestData[0];
         [Tooltip("下一只新木箱的编号")]
         public int nextChestId = 0;
+        [Tooltip("AI 对话好感判定：15 位村民各自当日已判定的天数")]
+        public int[] aiJudgeDay = new int[15];
+        [Tooltip("AI 对话好感判定：15 位村民当日好感净变化（每日封顶 ±6）")]
+        public int[] aiJudgeDelta = new int[15];
+        [Tooltip("AI 对话好感判定：15 位村民当日已判定次数（每日上限 8 次）")]
+        public int[] aiJudgeCount = new int[15];
 
         [NonSerialized]
         [Tooltip("【开发调试】临时解锁公告栏每日委托（正式版由剧情标记 story_questboard 开启）")]
@@ -216,7 +229,7 @@ namespace Shanhai
 
         public event Action Changed;
 
-        public string SavePath => Path.Combine(Application.persistentDataPath, "shanhai_save.json");
+        public string SavePath => SaveSlots.PathOf(SaveSlots.CurrentSlot);
 
         void Awake()
         {
@@ -406,6 +419,24 @@ namespace Shanhai
                 penBeasts = pArr;
             }
             if (questDone == null) questDone = new string[0];
+            if (aiJudgeDay == null || aiJudgeDay.Length != 15)
+            {
+                var a = new int[15];
+                if (aiJudgeDay != null) for (int i = 0; i < aiJudgeDay.Length && i < 15; i++) a[i] = aiJudgeDay[i];
+                aiJudgeDay = a;
+            }
+            if (aiJudgeDelta == null || aiJudgeDelta.Length != 15)
+            {
+                var a = new int[15];
+                if (aiJudgeDelta != null) for (int i = 0; i < aiJudgeDelta.Length && i < 15; i++) a[i] = aiJudgeDelta[i];
+                aiJudgeDelta = a;
+            }
+            if (aiJudgeCount == null || aiJudgeCount.Length != 15)
+            {
+                var a = new int[15];
+                if (aiJudgeCount != null) for (int i = 0; i < aiJudgeCount.Length && i < 15; i++) a[i] = aiJudgeCount[i];
+                aiJudgeCount = a;
+            }
             if (foodBuff == null) foodBuff = "";
             if (chests == null) chests = new ChestData[0];
             if (prevVersion < 6)
@@ -480,7 +511,7 @@ namespace Shanhai
             if (minutes > 1560) minutes = 1560;
             if (mineDay < 0) mineDay = 0;
             if (mineDepth < 1) mineDepth = 1;
-            if (mineDepth > 5) mineDepth = 5;
+            if (mineDepth > 15) mineDepth = 15;
             if (penFeedCount < 0) penFeedCount = 0;
 
             // 特品增益去重与校验
@@ -645,7 +676,10 @@ namespace Shanhai
                 mineDay = mineDay,
                 mineDepth = mineDepth,
                 chests = new ChestData[0],
-                nextChestId = nextChestId
+                nextChestId = nextChestId,
+                aiJudgeDay = aiJudgeDay ?? new int[15],
+                aiJudgeDelta = aiJudgeDelta ?? new int[15],
+                aiJudgeCount = aiJudgeCount ?? new int[15]
             };
             var cds = new List<ChestData>();
             if (chests != null)
@@ -726,22 +760,53 @@ namespace Shanhai
             mineDepth = data.mineDepth > 0 ? data.mineDepth : 1;
             chests = data.chests ?? new ChestData[0];
             nextChestId = data.nextChestId;
+            aiJudgeDay = data.aiJudgeDay ?? new int[0];
+            aiJudgeDelta = data.aiJudgeDelta ?? new int[0];
+            aiJudgeCount = data.aiJudgeCount ?? new int[0];
             EnsureDefaults();
             InventoryManager.RaiseChanged();
             Changed?.Invoke();
         }
 
+        /// <summary>读取指定存档槽（标题页载入用）：切槽、清内存、读取并补齐默认值。</summary>
+        public void LoadSlot(int slot)
+        {
+            slot = Mathf.Clamp(slot, 0, SaveSlots.SlotCount - 1);
+            SaveSlots.CurrentSlot = slot;
+            ResetFields();
+            Load();
+            EnsureDefaults();
+            InventoryManager.RaiseChanged();
+            Changed?.Invoke();
+        }
+
+        /// <summary>在指定存档槽开新档（标题页新建旅程用）：删掉旧文件、清内存、发放初始物品并立即保存。</summary>
+        public void StartNewSlot(int slot)
+        {
+            slot = Mathf.Clamp(slot, 0, SaveSlots.SlotCount - 1);
+            SaveSlots.CurrentSlot = slot;
+            SaveSlots.DeleteSlot(slot);
+            ResetFields();
+            EnsureDefaults();
+            Save();
+            InventoryManager.RaiseChanged();
+            Debug.Log("[山海经录] 已在存档槽 " + slot + " 新建旅程: " + SavePath);
+        }
+
         [ContextMenu("删除存档并重置状态")]
         public void ResetProgress()
         {
-            try
-            {
-                if (File.Exists(SavePath)) File.Delete(SavePath);
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[山海经录] 删除存档失败: " + e.Message);
-            }
+            SaveSlots.DeleteSlot(SaveSlots.CurrentSlot);
+            ResetFields();
+            EnsureDefaults();
+            InventoryManager.RaiseChanged();
+            Changed?.Invoke();
+            Debug.Log("[山海经录] 存档已删除，状态已重置。");
+        }
+
+        /// <summary>把内存中的状态字段清空为初始值（不读写文件）。</summary>
+        void ResetFields()
+        {
             hasSeenIntro = false;
             isRegistered = false;
             hasCompletedPrologue = false;
@@ -788,10 +853,9 @@ namespace Shanhai
             mineDepth = 1;
             chests = new ChestData[0];
             nextChestId = 0;
-            EnsureDefaults();
-            InventoryManager.RaiseChanged();
-            Changed?.Invoke();
-            Debug.Log("[山海经录] 存档已删除，状态已重置。");
+            aiJudgeDay = new int[0];
+            aiJudgeDelta = new int[0];
+            aiJudgeCount = new int[0];
         }
 
         [ContextMenu("立即保存")]

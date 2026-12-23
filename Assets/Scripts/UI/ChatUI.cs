@@ -1,5 +1,8 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -8,6 +11,16 @@ namespace Shanhai
     /// <summary>村民聊天面板：左侧像素头像与好感，右侧对话记录 + 输入框，接入 AI（未配置时用本地台词）。</summary>
     public class ChatUI : MonoBehaviour
     {
+        [Serializable] class ChatEntry
+        {
+            public int npc;
+            public string role;
+            public string content;
+            public string mood;
+        }
+
+        [Serializable] class ChatStore { public List<ChatEntry> entries = new List<ChatEntry>(); }
+
         MapController map;
         Font font;
         RectTransform root;
@@ -31,6 +44,8 @@ namespace Shanhai
         Text sendLabel;
         Text hintText;
         Text waitText;
+        Button romanceBtn;
+        Text romanceLabel;
 
         static readonly string[] QuickTopics =
         {
@@ -45,8 +60,76 @@ namespace Shanhai
         readonly List<Button> quickBtns = new List<Button>();
 
         static readonly Dictionary<int, List<ChatMsg>> Histories = new Dictionary<int, List<ChatMsg>>();
+        static bool loaded;
+        const int MaxHistoryPerNpc = 30;
 
         public bool IsOpen => root != null && root.gameObject.activeSelf;
+
+        static string HistoryPath => SaveSlots.ChatPathOf(SaveSlots.CurrentSlot);
+
+        /// <summary>切换存档槽 / 重新开始后清掉内存里的聊天缓存。</summary>
+        public static void ResetCache()
+        {
+            Histories.Clear();
+            loaded = false;
+        }
+
+        static void EnsureLoaded()
+        {
+            if (loaded) return;
+            loaded = true;
+            Histories.Clear();
+            try
+            {
+                if (!File.Exists(HistoryPath)) return;
+                var store = JsonUtility.FromJson<ChatStore>(File.ReadAllText(HistoryPath, Encoding.UTF8));
+                if (store == null || store.entries == null) return;
+                foreach (var e in store.entries)
+                {
+                    if (e == null || string.IsNullOrEmpty(e.content)) continue;
+                    int npc = Mathf.Clamp(e.npc, 0, VillagerService.Count - 1);
+                    if (!Histories.TryGetValue(npc, out var list))
+                    {
+                        list = new List<ChatMsg>();
+                        Histories[npc] = list;
+                    }
+                    list.Add(new ChatMsg { role = e.role == "user" ? "user" : "assistant", content = e.content, mood = e.mood ?? "" });
+                }
+                foreach (var kv in Histories)
+                {
+                    var l = kv.Value;
+                    while (l.Count > MaxHistoryPerNpc) l.RemoveAt(0);
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[山海经录] 读取聊天记录失败: " + e.Message);
+            }
+        }
+
+        static void SaveHistories()
+        {
+            try
+            {
+                var store = new ChatStore();
+                foreach (var kv in Histories)
+                {
+                    var l = kv.Value;
+                    if (l == null) continue;
+                    for (int i = 0; i < l.Count; i++)
+                    {
+                        var m = l[i];
+                        if (m == null || string.IsNullOrEmpty(m.content)) continue;
+                        store.entries.Add(new ChatEntry { npc = kv.Key, role = m.role, content = m.content, mood = m.mood ?? "" });
+                    }
+                }
+                File.WriteAllText(HistoryPath, JsonUtility.ToJson(store), Encoding.UTF8);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[山海经录] 保存聊天记录失败: " + e.Message);
+            }
+        }
 
         // ------------------------------------------------------------ 构建
         public void Build(Transform parent)
@@ -89,8 +172,13 @@ namespace Shanhai
             }
             heartsText = UIFactory.CenterText(card.transform, "Hearts", "", 20, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -168f), new Vector2(290f, 26f), font);
             statusText = UIFactory.CenterText(card.transform, "Status", "", 19, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, -196f), new Vector2(292f, 26f), font);
-            UIFactory.CenterText(card.transform, "NpcHint", "每日首次聊天 +6 好感\n手持礼物时按鼠标右键赠送\n每人每日 1 份 · 每 7 日 2 份", 18, Palette.WithAlpha(Palette.ParchmentLight, 0.78f),
-                TextAnchor.MiddleCenter, new Vector2(0f, -248f), new Vector2(284f, 68f), font, false, FontStyle.Normal, 1.18f);
+            UIFactory.CenterText(card.transform, "NpcHint", "每日首聊 +6 好感 · 真诚/冒犯影响好感\n右键送礼 · 每日 1 份 · 每 7 日 2 份", 16, Palette.WithAlpha(Palette.ParchmentLight, 0.78f),
+                TextAnchor.MiddleCenter, new Vector2(0f, -237f), new Vector2(284f, 42f), font, false, FontStyle.Normal, 1.15f);
+            // 恋爱结婚入口（仅可恋爱 NPC 显示：表白 / 求婚 / 成亲）
+            romanceBtn = UIFactory.Button(card.transform, "RomanceButton", "表 白", new Vector2(252f, 42f), new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -280f), font, 21, Palette.White, OnRomanceClick, true, true);
+            romanceLabel = romanceBtn.GetComponentInChildren<Text>();
+            romanceBtn.gameObject.SetActive(false);
 
             // 右侧对话记录
             var logBg = UIFactory.CenterImage(panel, "LogBg", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
@@ -101,12 +189,12 @@ namespace Shanhai
             logText = UIFactory.StretchText(logBg.transform, "LogText", "", 23, Palette.ParchmentLight, TextAnchor.LowerLeft, font,
                 new Vector4(28f, 20f, 28f, 20f), false, FontStyle.Normal, 1.28f);
 
-            // 快捷话题
+            // 快捷话题（不参与好感判定）
             for (int i = 0; i < QuickTopics.Length; i++)
             {
                 int qi = i;
                 var b = UIFactory.Button(panel, "Quick" + i, QuickTopics[i], new Vector2(262f, 48f), new Vector2(0.5f, 0.5f),
-                    new Vector2(168f - 284f + i * 284f, -118f), font, 20, Palette.Ink, () => SendText(quickBtns[qi].GetComponentInChildren<Text>().text), false);
+                    new Vector2(168f - 284f + i * 284f, -118f), font, 20, Palette.Ink, () => SendText(quickBtns[qi].GetComponentInChildren<Text>().text, true), false);
                 quickBtns.Add(b);
             }
 
@@ -130,9 +218,11 @@ namespace Shanhai
         // ------------------------------------------------------------ 开关
         public void Open(int index)
         {
+            EnsureLoaded();
             npcIndex = Mathf.Clamp(index, 0, VillagerService.Count - 1);
             busy = false;
             waitText.text = "";
+            hintText.text = "Enter 发送 · 点击输入框后可打字 · Esc 关闭";
             if (root == null) return;
             root.gameObject.SetActive(true);
             input.text = "";
@@ -146,16 +236,18 @@ namespace Shanhai
                     var h = History;
                     foreach (var m in msgs) h.Add(new ChatMsg { role = "assistant", content = m });
                     RefreshNpc();
-                    while (h.Count > 24) h.RemoveAt(0);
+                    while (h.Count > MaxHistoryPerNpc) h.RemoveAt(0);
                 }
             }
             RefreshLog();
+            SaveHistories();
             if (map != null) map.OnPanelChanged();
         }
 
         public void Close()
         {
             if (root == null) return;
+            SaveHistories();
             input.DeactivateInputField();
             root.gameObject.SetActive(false);
             if (map != null) map.OnPanelChanged();
@@ -194,15 +286,107 @@ namespace Shanhai
             heartsText.text = "好感 " + VillagerService.Affinity(npcIndex) + " / " + VillagerService.MaxAffinity + " · " + hearts + " 心";
             statusText.text = VillagerService.TalkedToday(npcIndex) ? "今日已聊过" : "今日尚未聊 · 首次聊天 +6 好感";
             statusText.color = VillagerService.TalkedToday(npcIndex) ? Palette.WithAlpha(Palette.ParchmentLight, 0.75f) : Palette.GoldLight;
+            string romanceStage = RomanceService.StageName(npcIndex);
+            if (!string.IsNullOrEmpty(romanceStage))
+                statusText.text = romanceStage == "恋人" ? p.name + "的心上人 · 恋人" : p.name + " · " + romanceStage;
+            if (romanceBtn != null)
+            {
+                bool showRomance = RomanceService.IsRomanceable(npcIndex);
+                romanceBtn.gameObject.SetActive(showRomance);
+                if (showRomance)
+                {
+                    bool married = RomanceService.IsMarried(npcIndex);
+                    romanceLabel.text = RomanceService.ActionLabel(npcIndex);
+                    romanceBtn.interactable = !married;
+                    romanceLabel.color = married ? Palette.WithAlpha(Palette.White, 0.65f) : Palette.White;
+                    statusText.color = married ? new Color(1f, 0.62f, 0.68f) : (RomanceService.IsLover(npcIndex) ? new Color(1f, 0.55f, 0.62f) : statusText.color);
+                }
+            }
 
             // 第一次打开：给一句开场白
             var h = History;
             if (h.Count == 0)
             {
-                var prof = VillagerService.Get(npcIndex);
-                string greet = prof.low != null && prof.low.Length > 0 ? prof.low[0] : "……";
+                string greet;
+                if (RomanceService.IsMarried(npcIndex)) greet = "回来啦？今天的花我都给你留着呢。";
+                else
+                {
+                    var prof = VillagerService.Get(npcIndex);
+                    greet = prof.low != null && prof.low.Length > 0 ? prof.low[0] : "……";
+                }
                 h.Add(new ChatMsg { role = "assistant", content = greet });
             }
+        }
+
+        // ------------------------------------------------------------ 恋爱结婚（阿满）
+        void OnRomanceClick()
+        {
+            if (busy || !RomanceService.IsRomanceable(npcIndex)) return;
+            int stage = RomanceService.Stage(npcIndex);
+            if (stage >= 3) return;
+            string reason;
+            bool ok = stage == 0 ? RomanceService.CanConfess(npcIndex, out reason)
+                    : stage == 1 ? RomanceService.CanPropose(npcIndex, out reason)
+                    : RomanceService.CanMarry(npcIndex, out reason);
+            var h = History;
+            if (!ok)
+            {
+                h.Add(new ChatMsg { role = "assistant", content = "（" + reason + "）", mood = "neutral" });
+                AudioService.PlaySfx("sfx_error", 0.7f);
+                hintText.text = reason + " · Esc 关闭";
+                while (h.Count > MaxHistoryPerNpc) h.RemoveAt(0);
+                RefreshLog();
+                SaveHistories();
+                return;
+            }
+            string p = VillagerService.Get(npcIndex).name;
+            string userLine, reply, note;
+            if (stage == 0)
+            {
+                RomanceService.Confess(npcIndex);
+                userLine = p + "，我喜欢你，想一直陪在你身边。";
+                reply = "（" + p + "脸一下子红了，把手里最艳的那枝花塞进你怀里）……那，这枝只给你。往后也每天都来，好不好？";
+                note = "（好感 +" + RomanceService.LoverBonus + " · 你与" + p + "成为了恋人）";
+            }
+            else if (stage == 1)
+            {
+                RomanceService.Propose(npcIndex);
+                userLine = p + "，收下这株" + ItemDatabase.FullName(RomanceService.ProposeItem) + "——往后余生，我们一起过，好吗？";
+                reply = "（" + p + "小心地把瑶草捧在手心，眼睛亮晶晶的）嗯！我答应你！等挑个好日子，我们就成亲！";
+                note = "（好感 +" + RomanceService.EngagedBonus + " · 已与" + p + "订婚）";
+            }
+            else
+            {
+                RomanceService.Marry(npcIndex);
+                userLine = p + "，就今天吧——我们成亲。";
+                reply = "（红绸挂上花摊，村里人都来道贺。" + p + "笑着挽住你的手）从今往后，你的衣裳我都给你熏上花香。回家啦，当家的！";
+                note = "（全村同贺 · 你与" + p + "成亲了 · 婚后每日首聊额外 +" + RomanceService.MarriedDailyBonus + " 好感）";
+            }
+            if (map != null)
+            {
+                h.Add(new ChatMsg { role = "user", content = userLine });
+                h.Add(new ChatMsg { role = "assistant", content = reply, mood = "like" });
+                h.Add(new ChatMsg { role = "assistant", content = note, mood = "like" });
+                while (h.Count > MaxHistoryPerNpc) h.RemoveAt(0);
+                map.RequestSave();
+                if (stage == 0) map.ShowNpcFloat(npcIndex, "好感 +" + RomanceService.LoverBonus, new Color(0.31f, 0.72f, 0.48f));
+                else if (stage == 1) map.ShowNpcFloat(npcIndex, "好感 +" + RomanceService.EngagedBonus, new Color(0.31f, 0.72f, 0.48f));
+                else
+                {
+                    if (map.hud != null) map.hud.Toast("红绸挂起，全村同贺——你与" + p + "成亲了！");
+                    if (map.player != null)
+                    {
+                        Vector3 fp = map.player.transform.position + Vector3.up * 0.6f;
+                        FxService.Debris(fp, new Color(0.95f, 0.35f, 0.4f), 12, 1.1f);
+                        FxService.Debris(fp, new Color(1f, 0.84f, 0.4f), 12, 1.1f);
+                    }
+                }
+            }
+            AudioService.PlaySfx(stage == 2 ? "sfx_fest" : "sfx_gift", 0.85f);
+            hintText.text = (stage == 0 ? "表白成功" : stage == 1 ? "求婚成功 · 瑶草 -1" : "成亲之喜") + " · Enter 发送 · Esc 关闭";
+            RefreshNpc();
+            RefreshLog();
+            SaveHistories();
         }
 
         void RefreshLog()
@@ -224,7 +408,7 @@ namespace Shanhai
                 usedH += hpx;
                 start = i;
             }
-            var sb = new System.Text.StringBuilder();
+            var sb = new StringBuilder();
             for (int i = start; i < h.Count; i++)
             {
                 var m = h[i];
@@ -232,9 +416,15 @@ namespace Shanhai
                 if (m.role == "user")
                     sb.Append("<color=#F7EBD0>").Append(PlayerName).Append("</color>：").Append(m.content).Append("\n");
                 else if (m.content.StartsWith("（") && m.content.EndsWith("）"))
-                    sb.Append("<color=#B9A98A>").Append(m.content).Append("</color>\n");
+                {
+                    string col = m.mood == "like" ? "#7ED6A5" : (m.mood == "dislike" ? "#E88A7E" : "#B9A98A");
+                    sb.Append("<color=").Append(col).Append(">").Append(m.content).Append("</color>\n");
+                }
                 else
-                    sb.Append("<color=#F2D48E>").Append(p.name).Append("</color>：").Append(m.content).Append("\n");
+                {
+                    string col = m.mood == "like" ? "#FFE7A8" : (m.mood == "dislike" ? "#E8B7AE" : "#F2D48E");
+                    sb.Append("<color=").Append(col).Append(">").Append(p.name).Append("</color>：").Append(m.content).Append("\n");
+                }
             }
             logText.text = sb.ToString();
         }
@@ -259,6 +449,7 @@ namespace Shanhai
                 waitText.text = "";
                 History.Add(new ChatMsg { role = "assistant", content = "（对方似乎走神了，没听清你的话。）" });
                 RefreshLog();
+                SaveHistories();
             }
             if (busy) return;
             bool enter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
@@ -272,28 +463,34 @@ namespace Shanhai
             if (text.Length == 0) { waitText.text = "先说点什么吧。"; return; }
             input.text = "";
             input.DeactivateInputField();
-            SendText(text);
+            SendText(text, false);
         }
 
-        void SendText(string text)
+        void SendText(string text, bool isQuick = false)
         {
             if (busy || npcIndex < 0 || string.IsNullOrEmpty(text)) return;
             var h = History;
+            string prevUser = "";
+            for (int i = h.Count - 1; i >= 0; i--)
+                if (h[i] != null && h[i].role == "user") { prevUser = h[i].content; break; }
+            bool repeat = !isQuick && AiMoodService.IsRepeat(prevUser, text);
             h.Add(new ChatMsg { role = "user", content = text });
 
             // 每日首次聊天加好感
             if (VillagerService.Talk(npcIndex, out int gained) && gained > 0)
             {
-                h.Add(new ChatMsg { role = "assistant", content = "（好感 +" + gained + "）" });
+                h.Add(new ChatMsg { role = "assistant", content = "（好感 +" + gained + "）", mood = "like" });
                 if (map != null) map.RequestSave();
             }
             RefreshNpc();
             RefreshLog();
+            SaveHistories();
             busy = true;
             busySince = Time.unscaledTime;
             SetSending(true);
-            waitText.text = "正在思索……";
-            StartCoroutine(SendRoutine(h.Count));
+            bool allowAi = AiMoodService.CanCallAi(npcIndex);
+            waitText.text = allowAi ? "正在思索……" : "对方想了想……";
+            StartCoroutine(SendRoutine(text, isQuick, repeat, allowAi));
         }
 
         void SetSending(bool sending)
@@ -301,7 +498,7 @@ namespace Shanhai
             if (sendBtn != null) sendBtn.interactable = !sending;
         }
 
-        IEnumerator SendRoutine(int historyCount)
+        IEnumerator SendRoutine(string userText, bool isQuick, bool repeat, bool allowAi)
         {
             var h = History;
             // 只把对话内容发给 AI（不含系统提示行）
@@ -312,21 +509,39 @@ namespace Shanhai
                 if (m.content != null && m.content.StartsWith("（") && m.content.EndsWith("）")) continue;
                 sendList.Add(m);
             }
-            string reply = null;
-            yield return AiChatService.Send(npcIndex, PlayerName, sendList, (text, fromAi) =>
-            {
-                reply = text;
-                if (!fromAi) hintText.text = "当前为本地台词模式（未配置 AI 密钥）· Esc 关闭";
-                else hintText.text = "由 AI 生成 · Enter 发送 · Esc 关闭";
-            });
+            AiChatResult res = null;
+            bool fromAi = false;
+            yield return AiChatService.Send(npcIndex, PlayerName, sendList, (r, ai) => { res = r; fromAi = ai; }, allowAi);
+            if (fromAi) AiMoodService.MarkAiCall(npcIndex);
             busy = false;
             SetSending(false);
             waitText.text = "";
-            if (string.IsNullOrWhiteSpace(reply)) reply = VillagerService.LocalReply(npcIndex, "");
-            h.Add(new ChatMsg { role = "assistant", content = reply });
-            // 对话过长时只保留最近 24 条
-            while (h.Count > 24) h.RemoveAt(0);
+            if (res == null || string.IsNullOrWhiteSpace(res.reply))
+                res = new AiChatResult { reply = VillagerService.LocalReply(npcIndex, userText), mood = "neutral" };
+            h.Add(new ChatMsg { role = "assistant", content = res.reply, mood = res.mood });
+
+            int delta = AiMoodService.Settle(npcIndex, userText, res.mood, res.delta, fromAi, isQuick, repeat);
+            if (delta != 0)
+            {
+                h.Add(new ChatMsg { role = "assistant", content = "（" + VillagerService.MoodLabel(npcIndex, delta) + "）", mood = delta > 0 ? "like" : "dislike" });
+                AudioService.PlaySfx(delta > 0 ? "sfx_gift" : "sfx_error", 0.8f);
+                if (map != null)
+                    map.ShowNpcFloat(npcIndex, (delta > 0 ? "+" : "") + delta + " 好感",
+                        delta > 0 ? new Color(0.31f, 0.72f, 0.48f) : new Color(0.78f, 0.30f, 0.27f));
+            }
+            else if (fromAi && res.mood == "dislike")
+            {
+                h.Add(new ChatMsg { role = "assistant", content = "（" + VillagerService.Get(npcIndex).name + "似乎不太高兴）", mood = "dislike" });
+            }
+
+            string tip = fromAi ? "由 AI 生成" : (allowAi ? "本地台词" : "今日 AI 次数已满 · 本地台词");
+            string dTip = delta > 0 ? " · 好感 +" + delta : (delta < 0 ? " · 好感 " + delta : "");
+            hintText.text = tip + dTip + " · Enter 发送 · Esc 关闭";
+            while (h.Count > MaxHistoryPerNpc) h.RemoveAt(0);
+            RefreshNpc();
             RefreshLog();
+            SaveHistories();
+            if (delta != 0 && map != null) map.RequestSave();
         }
     }
 }

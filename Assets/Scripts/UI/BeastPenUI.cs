@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace Shanhai
 {
-    /// <summary>B4 归庐异兽栏：3 个栏位安置已收服的异兽，每天共可喂 3 次，喂食立刻产出对应产物。</summary>
+    /// <summary>B4 归庐异兽栏：初始 3 个栏位（可扩建到 5 个），每天共可喂 3 次并抚摸每只 1 次，喂食立刻产出，抚摸过的灵兽隔夜更可能留下产物。</summary>
     public class BeastPenUI : MonoBehaviour
     {
         class Card
@@ -15,6 +15,10 @@ namespace Shanhai
             public Text feedList;
             public Button feedBtn;
             public Text feedLabel;
+            public Button petBtn;
+            public Text petLabel;
+            public Button collectBtn;
+            public Text collectLabel;
             public Button removeBtn;
         }
 
@@ -23,6 +27,8 @@ namespace Shanhai
         RectTransform root;
         Text feedCountText;
         Text pickTitle;
+        Button upgradeBtn;
+        Text upgradeLabel;
         readonly Card[] cards = new Card[GameStateManager.PenSlotCount];
         readonly List<Button> pickButtons = new List<Button>();
         readonly List<Text> pickLabels = new List<Text>();
@@ -49,10 +55,12 @@ namespace Shanhai
             feedCountText = UIFactory.Text(panel, "FeedCount", "", 24, Palette.Ink, TextAnchor.MiddleRight,
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-112f, -34f), new Vector2(260f, 34f), font, false, FontStyle.Bold);
             UIFactory.Button(panel, "CloseButton", "×", new Vector2(52f, 52f), new Vector2(1f, 1f), new Vector2(-48f, -30f), font, 32, Palette.Ink, Close, false);
+            upgradeBtn = UIFactory.Button(panel, "UpgradeButton", "扩建栏位", new Vector2(224f, 34f), new Vector2(1f, 1f), new Vector2(-112f, -78f), font, 18, Palette.Ink, OnUpgrade, true);
+            upgradeLabel = upgradeBtn.GetComponentInChildren<Text>();
 
-            const float cw = 280f, ch = 412f, gap = 22f;
-            float x0 = -(cw + gap);
-            float y = 84f;
+            const float cw = 168f, ch = 392f, gap = 12f;
+            float x0 = -2f * (cw + gap);
+            float y = 62f;
             for (int i = 0; i < cards.Length; i++)
             {
                 var c = new Card();
@@ -60,20 +68,28 @@ namespace Shanhai
                     new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x0 + i * (cw + gap), y), new Vector2(cw, ch));
                 bg.type = Image.Type.Sliced;
                 var t = bg.transform;
-                c.pic = UIFactory.Image(t, "Pic", null, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 134f), new Vector2(132f, 132f));
+                c.pic = UIFactory.Image(t, "Pic", null, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 138f), new Vector2(92f, 92f));
                 c.pic.preserveAspect = true;
-                c.nameText = UIFactory.Text(t, "Name", "", 27, Palette.Ink, TextAnchor.MiddleCenter,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 49f), new Vector2(250f, 34f), font, false, FontStyle.Bold);
-                c.noteText = UIFactory.Text(t, "Note", "", 18, Palette.InkSoft, TextAnchor.UpperCenter,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -1f), new Vector2(244f, 66f), font, false, FontStyle.Normal, 1.12f);
-                c.feedList = UIFactory.Text(t, "FeedList", "", 16, new Color(0.5f, 0.38f, 0.2f), TextAnchor.UpperCenter,
-                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(256f, 68f), font, false, FontStyle.Normal, 1.08f);
-                c.feedBtn = UIFactory.Button(t, "Feed", "喂 食", new Vector2(160f, 46f), new Vector2(0.5f, 0.5f), new Vector2(0f, -131f), font, 24, Palette.Ink, OnFeed, true);
+                c.nameText = UIFactory.Text(t, "Name", "", 21, Palette.Ink, TextAnchor.MiddleCenter,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 78f), new Vector2(156f, 26f), font, false, FontStyle.Bold);
+                c.noteText = UIFactory.Text(t, "Note", "", 13, Palette.InkSoft, TextAnchor.UpperCenter,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 42f), new Vector2(152f, 62f), font, false, FontStyle.Normal, 1.05f);
+                c.feedList = UIFactory.Text(t, "FeedList", "", 12, new Color(0.5f, 0.38f, 0.2f), TextAnchor.UpperCenter,
+                    new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -12f), new Vector2(156f, 56f), font, false, FontStyle.Normal, 1.02f);
+                c.feedBtn = UIFactory.Button(t, "Feed", "喂 食", new Vector2(142f, 34f), new Vector2(0.5f, 0.5f), new Vector2(0f, -64f), font, 20, Palette.Ink, OnFeed, true);
                 c.feedLabel = c.feedBtn.GetComponentInChildren<Text>();
-                c.removeBtn = UIFactory.Button(t, "Remove", "移出栏位", new Vector2(130f, 34f), new Vector2(0.5f, 0.5f), new Vector2(0f, -175f), font, 18, Palette.InkSoft, null, false);
+                c.petBtn = UIFactory.Button(t, "Pet", "抚 摸", new Vector2(142f, 28f), new Vector2(0.5f, 0.5f), new Vector2(0f, -100f), font, 15, Palette.InkSoft, null, false);
+                c.petLabel = c.petBtn.GetComponentInChildren<Text>();
+                c.collectBtn = UIFactory.Button(t, "Collect", "收 取", new Vector2(142f, 28f), new Vector2(0.5f, 0.5f), new Vector2(0f, -131f), font, 15, Palette.InkSoft, null, false);
+                c.collectLabel = c.collectBtn.GetComponentInChildren<Text>();
+                c.removeBtn = UIFactory.Button(t, "Remove", "移出栏位", new Vector2(142f, 26f), new Vector2(0.5f, 0.5f), new Vector2(0f, -161f), font, 14, Palette.InkSoft, null, false);
                 int idx = i;
                 c.feedBtn.onClick.RemoveAllListeners();
                 c.feedBtn.onClick.AddListener(() => OnFeedIdx(idx));
+                c.petBtn.onClick.RemoveAllListeners();
+                c.petBtn.onClick.AddListener(() => OnPetIdx(idx));
+                c.collectBtn.onClick.RemoveAllListeners();
+                c.collectBtn.onClick.AddListener(() => OnCollectIdx(idx));
                 c.removeBtn.onClick.RemoveAllListeners();
                 c.removeBtn.onClick.AddListener(() => OnRemoveIdx(idx));
                 cards[i] = c;
@@ -97,8 +113,8 @@ namespace Shanhai
                 pickButtons.Add(b);
                 pickLabels.Add(b.GetComponentInChildren<Text>());
             }
-            UIFactory.Text(panel, "Foot", "喂食一次消耗 1 件吃食并立刻得到产物；每天共可喂 3 次，睡一觉后恢复。", 19, Palette.InkSoft, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(48f, 26f), new Vector2(700f, 28f), font);
+            UIFactory.Text(panel, "Foot", "喂食消耗 1 件吃食并立刻得产物（每日共 3 次）；每日可抚摸每只灵兽 1 次，被抚摸的灵兽睡醒后大概率（85%，否则 50%）留下 1 份产物待收取。", 16, Palette.InkSoft, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(48f, 22f), new Vector2(740f, 28f), font);
             UIFactory.Text(panel, "CloseHint", "Esc 关闭", 19, Palette.InkSoft, TextAnchor.MiddleRight,
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-48f, 26f), new Vector2(160f, 28f), font);
 
@@ -149,16 +165,53 @@ namespace Shanhai
             Refresh();
         }
 
+        void OnPetIdx(int slot)
+        {
+            if (BeastPenService.Pet(slot, out string msg))
+            {
+                Toast(msg);
+                if (map != null) map.RequestSave();
+            }
+            else Toast(msg);
+            Refresh();
+        }
+
+        void OnCollectIdx(int slot)
+        {
+            if (BeastPenService.Collect(slot, out string msg))
+            {
+                Toast(msg);
+                if (map != null) map.RequestSave();
+            }
+            else Toast(msg);
+            Refresh();
+        }
+
+        void OnUpgrade()
+        {
+            if (BeastPenService.TryUpgrade(out string msg))
+            {
+                Toast(msg);
+                if (map != null) map.RequestSave();
+            }
+            else Toast(msg);
+            Refresh();
+        }
+
         void OnPick(int i)
         {
             if (i < 0 || i >= pickKeys.Count) return;
             string key = pickKeys[i];
-            for (int s = 0; s < GameStateManager.PenSlotCount; s++)
+            for (int s = 0; s < BeastPenService.UnlockedCount; s++)
                 if (BeastPenService.BeastKeyAt(s) == key) { Toast("这只异兽已经在栏里了。"); return; }
             int slot = -1;
-            for (int s = 0; s < GameStateManager.PenSlotCount; s++)
+            for (int s = 0; s < BeastPenService.UnlockedCount; s++)
                 if (string.IsNullOrEmpty(BeastPenService.BeastKeyAt(s))) { slot = s; break; }
-            if (slot < 0) { Toast("栏位已满，请先移出一只。"); return; }
+            if (slot < 0)
+            {
+                Toast(BeastPenService.Upgraded ? "栏位已满，请先移出一只。" : "栏位已满，可在右上方扩建栏位（3 → 5 位）。");
+                return;
+            }
             if (BeastPenService.SetSlot(slot, key, out string msg))
             {
                 var b = BeastService.Get(key);
@@ -173,9 +226,29 @@ namespace Shanhai
         {
             if (root == null || !root.gameObject.activeSelf) return;
             feedCountText.text = "今日已喂 " + BeastPenService.FeedCountToday + " / " + BeastPenService.MaxFeedsPerDay;
+            if (upgradeBtn != null && upgradeLabel != null)
+            {
+                bool canUp = BeastPenService.CanUpgrade(out string upReason);
+                upgradeBtn.interactable = canUp;
+                upgradeLabel.text = BeastPenService.Upgraded
+                    ? "已扩建 · 共 " + BeastPenService.MaxSlots + " 位"
+                    : "扩建栏位（" + BeastPenService.UpgradeWoodCount + " 硬木 + " + BeastPenService.UpgradeCoinCost + " 文）";
+            }
             for (int i = 0; i < cards.Length; i++)
             {
                 var c = cards[i];
+                if (!BeastPenService.IsSlotUnlocked(i))
+                {
+                    c.pic.enabled = false;
+                    c.nameText.text = "未扩建栏位";
+                    c.noteText.text = "在右上方点击「扩建栏位」，花费 " + BeastPenService.UpgradeWoodCount + " 硬木与 " + BeastPenService.UpgradeCoinCost + " 文即可多养两只。";
+                    c.feedList.text = "";
+                    c.feedBtn.gameObject.SetActive(false);
+                    c.petBtn.gameObject.SetActive(false);
+                    c.collectBtn.gameObject.SetActive(false);
+                    c.removeBtn.gameObject.SetActive(false);
+                    continue;
+                }
                 var def = BeastPenService.DefAt(i);
                 if (def == null)
                 {
@@ -184,6 +257,8 @@ namespace Shanhai
                     c.noteText.text = "收服异兽后，可在下方选择安置进这个栏位。";
                     c.feedList.text = "";
                     c.feedBtn.gameObject.SetActive(false);
+                    c.petBtn.gameObject.SetActive(false);
+                    c.collectBtn.gameObject.SetActive(false);
                     c.removeBtn.gameObject.SetActive(false);
                     continue;
                 }
@@ -194,6 +269,7 @@ namespace Shanhai
                 c.noteText.text = def.note;
                 c.feedList.text = "吃食：" + BeastPenService.FeedListText(def);
                 c.feedBtn.gameObject.SetActive(true);
+                c.petBtn.gameObject.SetActive(true);
                 c.removeBtn.gameObject.SetActive(true);
                 bool can = BeastPenService.CanFeed(i, out string reason);
                 c.feedBtn.interactable = can;
@@ -207,6 +283,26 @@ namespace Shanhai
                 else if (BeastPenService.FeedLeft <= 0) c.feedLabel.text = "今日已喂满";
                 else if (feedId == null) c.feedLabel.text = "没有吃食";
                 else c.feedLabel.text = "行囊已满";
+
+                bool petted = BeastPenService.PettedToday(i);
+                c.petLabel.text = petted ? "今日已抚摸" : "抚 摸";
+                c.petBtn.interactable = !petted;
+
+                string pending = BeastPenService.PendingProduct(i);
+                if (!string.IsNullOrEmpty(pending))
+                {
+                    c.collectBtn.gameObject.SetActive(true);
+                    var pdef = ItemDatabase.Find(pending);
+                    string pn = pdef != null ? ItemDatabase.DisplayName(pdef) : pending;
+                    c.collectLabel.text = "收取 " + pn + "×" + BeastPenService.PendingCount(i);
+                    c.collectBtn.interactable = InventoryManager.CanAdd(pending, Mathf.Max(1, BeastPenService.PendingCount(i)));
+                }
+                else
+                {
+                    c.collectBtn.gameObject.SetActive(true);
+                    c.collectLabel.text = "暂无隔夜产物";
+                    c.collectBtn.interactable = false;
+                }
             }
 
             pickKeys.Clear();
@@ -222,12 +318,12 @@ namespace Shanhai
                 string nm = beast != null ? beast.name : key;
                 pickLabels[i].text = nm;
                 bool placed = false;
-                for (int s = 0; s < GameStateManager.PenSlotCount; s++) if (BeastPenService.BeastKeyAt(s) == key) placed = true;
+                for (int s = 0; s < BeastPenService.UnlockedCount; s++) if (BeastPenService.BeastKeyAt(s) == key) placed = true;
                 pickButtons[i].interactable = !placed;
             }
             if (caught.Count == 0)
                 pickTitle.text = "还没有可安置的已收服异兽";
-            else pickTitle.text = "最多同时养 " + BeastPenService.SlotCount + " 只 · 每天喂 " + BeastPenService.MaxFeedsPerDay + " 次";
+            else pickTitle.text = "最多同时养 " + BeastPenService.UnlockedCount + " 只 · 每天喂 " + BeastPenService.MaxFeedsPerDay + " 次 · 每日可抚摸";
         }
     }
 }

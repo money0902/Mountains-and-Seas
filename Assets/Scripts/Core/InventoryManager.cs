@@ -437,5 +437,25 @@ namespace Shanhai
             arr[f.Length] = flag;
             State.flags = arr;
         }
+
+        public static void RemoveFlagWithPrefix(string prefix)
+        {
+            var f = State.flags;
+            if (f == null || string.IsNullOrEmpty(prefix)) return;
+            var keep = new List<string>();
+            for (int i = 0; i < f.Length; i++)
+                if (f[i] != null && !f[i].StartsWith(prefix)) keep.Add(f[i]);
+            if (keep.Count != f.Length) State.flags = keep.ToArray();
+        }
+
+        public static void RemoveFlag(string flag)
+        {
+            var f = State.flags;
+            if (f == null || string.IsNullOrEmpty(flag)) return;
+            var keep = new List<string>();
+            for (int i = 0; i < f.Length; i++)
+                if (f[i] != null && f[i] != flag) keep.Add(f[i]);
+            if (keep.Count != f.Length) State.flags = keep.ToArray();
+        }
     }
 }

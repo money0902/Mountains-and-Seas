@@ -5,7 +5,7 @@ namespace Shanhai
 {
     /// <summary>
     /// 玩家数值（常驻）：铜钱、体力、气血、工具等级。数据存于 GameStateManager（存档 v5）。
-    /// 体力：上限 100；斧 / 镐 / 锄每次 2 点，镰刀 / 水壶每次 1 点；吃东西恢复；归庐休息回满。
+    /// 体力：上限 100；斧 / 镐 / 锄 / 水壶每次 2 点，镰刀每次 1 点；吃东西恢复；归庐休息回满。
     /// 气血：独立的战斗血条（100），战斗中敌方每回合攻击扣气血，归零即败；带伤下场，归庐休息或食物回复。
     /// 工具等级：0 木 / 1 铜 / 2 铁 / 3 玉，每击伤害 1 / 2 / 4 / 6。
     /// </summary>
@@ -82,25 +82,44 @@ namespace Shanhai
 
         public static int BackpackSlots => State.backpackSlots;
 
+        /// <summary>当日账本（每日小结用）：收入、支出、好感增加、好感减少。</summary>
+        public static int DayIncome { get; private set; }
+        public static int DaySpend { get; private set; }
+        public static int DayAffUp { get; private set; }
+        public static int DayAffDown { get; private set; }
+
+        public static void ResetDayLedger()
+        {
+            DayIncome = 0; DaySpend = 0; DayAffUp = 0; DayAffDown = 0;
+        }
+
+        public static void NoteAffinity(int delta)
+        {
+            if (delta > 0) DayAffUp += delta;
+            else if (delta < 0) DayAffDown += -delta;
+        }
+
         public static bool SpendCoins(int amount)
         {
             if (amount < 0) return false;
             if (State.coins < amount) return false;
             State.coins -= amount;
+            DaySpend += amount;
             OnChanged?.Invoke();
             return true;
         }
 
         public static void AddCoins(int amount)
         {
+            if (amount > 0) DayIncome += amount;
             State.coins = Mathf.Max(0, State.coins + amount);
             OnChanged?.Invoke();
         }
 
-        /// <summary>工具一次挥击的体力消耗：镰刀 / 水壶 1 点，斧 / 镐 / 锄 2 点；「轻身」增益再 -1（至少 1）。</summary>
+        /// <summary>工具一次挥击的体力消耗：镰刀 1 点，斧 / 镐 / 锄 / 水壶 2 点；「轻身」增益再 -1（至少 1）。</summary>
         public static int EnergyCost(ToolKind kind)
         {
-            int baseCost = (kind == ToolKind.Scythe || kind == ToolKind.Can) ? 1 : 2;
+            int baseCost = kind == ToolKind.Scythe ? 1 : 2;
             return Mathf.Max(1, baseCost - FoodBuffService.EnergyCostReduce);
         }
 
@@ -193,6 +212,11 @@ namespace Shanhai
         public static void Rest()
         {
             State.restCount++;
+            if (InventoryManager.HasFlag("home_bed") && !InventoryManager.HasFlag("home_bed_bonus"))
+            {
+                State.maxEnergy = (State.maxEnergy > 0 ? State.maxEnergy : 100) + 10;
+                InventoryManager.SetFlag("home_bed_bonus");
+            }
             State.energy = MaxEnergy;
             State.hp = MaxHp;
             OnChanged?.Invoke();

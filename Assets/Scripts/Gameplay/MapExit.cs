@@ -8,11 +8,24 @@ namespace Shanhai
         /// <summary>下一张地图要使用的出生点 id（对应地图里 SpawnPoints 下 Spawn_xxx 的名字）。</summary>
         public static string PendingSpawnId;
 
+        /// <summary>锚点传送抵达时，目标地图的 mapId（在目标地图 MapController.Start 里消费，落在该图锚点旁）。</summary>
+        public static string PendingAnchor;
+
+        /// <summary>从设置页「回到标题」时为 true（仅记录用，标题页每次进 Main 都会显示）。</summary>
+        public static bool ReturnToTitle;
+
         public static string ConsumeSpawnId()
         {
             string id = PendingSpawnId;
             PendingSpawnId = null;
             return id;
+        }
+
+        public static string ConsumeAnchor()
+        {
+            string a = PendingAnchor;
+            PendingAnchor = null;
+            return a;
         }
     }
 

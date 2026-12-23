@@ -414,6 +414,8 @@ namespace Shanhai
                     new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-150f, 0f), new Vector2(150f, 40f), font, false, FontStyle.Bold);
                 string owned = "持有 " + InventoryManager.CountOf(g.itemId);
                 if (g.limitedOne) owned += "　限购 1";
+                int left0 = ShopService.Remaining(shop.id, g);
+                if (left0 >= 0) owned = left0 > 0 ? "今日余 " + left0 : "明日再来";
                 UIFactory.Text(rowRt, "Owned", owned, 19, Palette.WithAlpha(Palette.ParchmentLight, 0.75f), TextAnchor.MiddleRight,
                     new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-14f, 0f), new Vector2(140f, 34f), font);
 
@@ -450,12 +452,14 @@ namespace Shanhai
             buyCategory.text = def2.CategoryName;
             buyDesc.text = def2.desc;
             buyPrice.text = "单价 " + g2.price + " 文";
-            buyOwned.text = "背包持有 " + InventoryManager.CountOf(g2.itemId) + " 件" + (g2.limitedOne ? "　·　每件限购 1 件" : "");
-            int max = g2.limitedOne ? 1 : 99;
+            int leftNow = ShopService.Remaining(shop.id, g2);
+            string limitLine = g2.limitedOne ? "　·　每件限购 1 件" : (leftNow >= 0 ? (leftNow > 0 ? "　·　今日限购 6，余 " + leftNow + " 份" : "　·　今日已售罄，明日再来") : "");
+            buyOwned.text = "背包持有 " + InventoryManager.CountOf(g2.itemId) + " 件" + limitLine;
+            int max = g2.limitedOne ? 1 : (leftNow >= 0 ? Mathf.Max(1, leftNow) : 99);
             buyQty = Mathf.Clamp(buyQty, 1, max);
             qtyText.text = buyQty.ToString();
             totalText.text = "合计 " + (buyQty * g2.price) + " 文";
-            bool can = PlayerStats.Coins >= buyQty * g2.price && InventoryManager.CanAdd(g2.itemId, buyQty);
+            bool can = PlayerStats.Coins >= buyQty * g2.price && InventoryManager.CanAdd(g2.itemId, buyQty) && (leftNow < 0 || leftNow >= buyQty);
             confirmBtn.interactable = can;
         }
 
@@ -464,7 +468,9 @@ namespace Shanhai
             if (selectedGoods < 0 || selectedGoods >= goods.Count) return;
             var g = goods[selectedGoods];
             if (g.limitedOne) { buyQty = 1; RefreshBuy(); return; }
-            buyQty = Mathf.Clamp(buyQty + delta, 1, 99);
+            int left = ShopService.Remaining(shop.id, g);
+            int max = left >= 0 ? Mathf.Max(1, left) : 99;
+            buyQty = Mathf.Clamp(buyQty + delta, 1, max);
             RefreshBuy();
         }
 

@@ -188,5 +188,90 @@ namespace Shanhai
             }
             return "";
         }
+
+        // ------------------------------------------------------------ 节日小游戏（30 秒投壶）
+        public const float MiniGameSeconds = 30f;
+
+        public static string MgFlag(FestivalDef f) => f == null ? "" : "fest_mg_" + SeasonWeatherService.Year + "_" + f.season;
+        public static bool MgDone(FestivalDef f) => f != null && InventoryManager.HasFlag(MgFlag(f));
+
+        public static bool CanPlayMiniGame(FestivalDef f, out string reason)
+        {
+            reason = "";
+            if (f == null) { reason = "今日没有祭典。"; return false; }
+            if (!IsToday(f)) { reason = f.name + "是在本季第 " + f.dayOfSeason + " 天举办。"; return false; }
+            if (!IsOpenNow) { reason = "祭典小游戏在 9:00–17:00 开放。"; return false; }
+            if (MgDone(f)) { reason = "今年的" + f.name + "小游戏奖励已经领过了。"; return false; }
+            return true;
+        }
+
+        /// <summary>小游戏结算：命中次数越多，铜钱与临川祭券越多（祭券每日最多 3 张）。至少命中 1 次才计成绩。</summary>
+        public static bool TryBonus(FestivalDef f, int score, out string msg)
+        {
+            if (!CanPlayMiniGame(f, out msg)) return false;
+            if (score <= 0) { msg = "一箭未中……调整手感再来一次吧。"; return false; }
+            int coins = 30 + score * 15;
+            int tickets = Mathf.Clamp(score, 1, 3);
+            if (!InventoryManager.CanAdd("FEST_TICKET", tickets)) { msg = "行囊已满，放不下临川祭券。"; return false; }
+            PlayerStats.AddCoins(coins);
+            InventoryManager.TryAdd("FEST_TICKET", tickets);
+            InventoryManager.SetFlag(MgFlag(f));
+            var s = GameStateManager.EnsureInstance();
+            s.EnsureDefaults();
+            s.Save();
+            AudioService.PlaySfx("sfx_fest");
+            msg = "投中 " + score + " 箭！小游戏奖励 " + coins + " 文与临川祭券 ×" + tickets + "。";
+            return true;
+        }
+
+        // ------------------------------------------------------------ 祭典限定兑换（每季 2 件，限一次）
+        static readonly (string itemId, int count, int cost)[][] Exchanges =
+        {
+            new[] { ("SD_ZHUYU", 1, 4), ("FERT_GOOD", 2, 3) },
+            new[] { ("SD_SHATANG", 1, 4), ("BAIT", 5, 2) },
+            new[] { ("MIN_WHITE_JADE", 1, 5), ("SD_YAO", 1, 4) },
+            new[] { ("CONS_HUANSHEN", 1, 5), ("MIN_FIVE_JADE", 1, 6) },
+        };
+
+        public static (string itemId, int count, int cost)[] ExchangeOf(int season)
+        {
+            if (season < 0 || season >= Exchanges.Length) return new (string, int, int)[0];
+            return Exchanges[season];
+        }
+
+        public static string ExFlag(int season, int index) => "fest_ex_" + SeasonWeatherService.Year + "_" + season + "_" + index;
+        public static bool ExDone(int season, int index) => InventoryManager.HasFlag(ExFlag(season, index));
+
+        public static bool CanExchange(int season, int index, out string reason)
+        {
+            reason = "";
+            var f = FindBySeason(season);
+            if (f == null) { reason = "本季没有祭典。"; return false; }
+            if (!IsToday(f)) { reason = "限定兑换只在" + f.name + "当天开放。"; return false; }
+            if (!IsOpenNow) { reason = "限定兑换在 9:00–17:00 开放。"; return false; }
+            var arr = ExchangeOf(season);
+            if (index < 0 || index >= arr.Length) { reason = "没有这件限定物品。"; return false; }
+            if (ExDone(season, index)) { reason = "今年已经兑换过了，明年再来吧。"; return false; }
+            int have = InventoryManager.CountOf("FEST_TICKET");
+            if (have < arr[index].cost) { reason = "临川祭券不足（需 " + arr[index].cost + " 张，现有 " + have + " 张）。"; return false; }
+            if (!InventoryManager.CanAdd(arr[index].itemId, arr[index].count)) { reason = "行囊已满，放不下兑换的物品。"; return false; }
+            return true;
+        }
+
+        public static bool TryExchange(int season, int index, out string msg)
+        {
+            if (!CanExchange(season, index, out msg)) return false;
+            var arr = ExchangeOf(season);
+            var ex = arr[index];
+            InventoryManager.Remove("FEST_TICKET", ex.cost);
+            InventoryManager.TryAdd(ex.itemId, ex.count);
+            InventoryManager.SetFlag(ExFlag(season, index));
+            var s = GameStateManager.EnsureInstance();
+            s.EnsureDefaults();
+            s.Save();
+            AudioService.PlaySfx("sfx_buy");
+            msg = "用 " + ex.cost + " 张临川祭券换到了「" + ItemDatabase.FullName(ex.itemId) + "」×" + ex.count + "。";
+            return true;
+        }
     }
 }

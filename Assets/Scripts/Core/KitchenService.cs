@@ -100,21 +100,29 @@ namespace Shanhai
             if (!IsUnlocked(r)) { msg = "还没学会这道菜的做法。"; return false; }
             var def = ItemDatabase.Find(r.outId);
             if (def == null) return false;
+            int portions = 1;
+            if (InventoryManager.HasFlag("home_kitchen2"))
+            {
+                bool doubleOk = InventoryManager.CanAdd(r.outId, 2);
+                for (int i = 0; i < r.inputs.Length && doubleOk; i++)
+                    if (InventoryManager.CountOf(r.inputs[i]) < r.counts[i] * 2) doubleOk = false;
+                if (doubleOk) portions = 2;
+            }
             for (int i = 0; i < r.inputs.Length; i++)
                 if (InventoryManager.CountOf(r.inputs[i]) < r.counts[i])
                 {
                     msg = "食材不足：" + ItemDatabase.FullName(r.inputs[i]) + " " + InventoryManager.CountOf(r.inputs[i]) + "/" + r.counts[i];
                     return false;
                 }
-            if (!InventoryManager.CanAdd(r.outId, 1))
+            if (!InventoryManager.CanAdd(r.outId, portions))
             {
                 msg = "背包已满，放不下做好的菜。";
                 return false;
             }
-            for (int i = 0; i < r.inputs.Length; i++) InventoryManager.Remove(r.inputs[i], r.counts[i]);
-            InventoryManager.TryAdd(r.outId, 1);
+            for (int i = 0; i < r.inputs.Length; i++) InventoryManager.Remove(r.inputs[i], r.counts[i] * portions);
+            InventoryManager.TryAdd(r.outId, portions);
             AudioService.PlaySfx("sfx_cook");
-            msg = "做好了一份 " + def.name + "。" + (string.IsNullOrEmpty(r.buffDesc) ? "" : "食用后获得：" + r.buffDesc + "。");
+            msg = (portions == 2 ? "大灶一次做出两份 " : "做好了一份 ") + def.name + "。" + (string.IsNullOrEmpty(r.buffDesc) ? "" : "食用后获得：" + r.buffDesc + "。");
             return true;
         }
 

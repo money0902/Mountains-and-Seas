@@ -83,11 +83,17 @@ namespace Shanhai
         public bool repeatable = false;     // true = 收服后仍留在原地（BOSS）
         public bool boss = false;
         public bool elite = false;          // 精英：HP 过半后换招
+        public bool mob = false;            // 矿洞小怪：不入《山海经录》图鉴、不录名、可反复遭遇
         public int pairCount = 1;           // 一次遭遇几只（灌灌成对）
         public int angerMax = 0;            // BOSS 怒气条上限（满怒放绝招）
         public int coinMin, coinMax;
         public BeastMove[] moves;
         public BeastDrop[] drops;
+        public string[] lines;              // 战斗台词：开场 / 行动 / 倒下轮换
+        // 实时小怪（矿洞）参数
+        public float moveSpeed = 1.6f;
+        public int touchDmg = 4;
+        public float aggroRange = 4.2f;
 
         public string FlagKey => "beast_" + key;
         public bool Caught => InventoryManager.HasFlag(FlagKey);
@@ -174,7 +180,8 @@ namespace Shanhai
                     new BeastMove("果掷", 4, null, 0, "掷出野果"),
                     new BeastMove("伏行闪避", 0, null, 0, "伏低身形，下次闪避提升", 1, 1),
                 },
-                drops = new[] { new BeastDrop("CONS_XINGXINGGUO", 1, 2) }
+                drops = new[] { new BeastDrop("CONS_XINGXINGGUO", 1, 2) },
+                lines = new[] { "吱吱！此路是我开！", "（白耳一抖，伏身蓄势）", "吱……算你厉害……" }
             },
             new BeastDef
             {
@@ -189,7 +196,8 @@ namespace Shanhai
                     new BeastMove("啄击", 4, null, 0, "利喙连啄"),
                     new BeastMove("呵声", 2, "stun", 0, "呵声震人，令人眩晕一回合"),
                 },
-                drops = new[] { new BeastDrop("MAT_GUANYU", 1, 2) }
+                drops = new[] { new BeastDrop("MAT_GUANYU", 1, 2) },
+                lines = new[] { "呵！何方生人！", "呵——呵——！", "（振翅，啼声渐弱）" }
             },
             new BeastDef
             {
@@ -205,7 +213,8 @@ namespace Shanhai
                     new BeastMove("水雾", 2, "hitdown", 0, "喷吐水雾，命中下降"),
                     new BeastMove("潜息", 0, null, 5, "潜入水底回气"),
                 },
-                drops = new[] { new BeastDrop("FSH_CHIRU", 1, 1) }
+                drops = new[] { new BeastDrop("FSH_CHIRU", 1, 1) },
+                lines = new[] { "呜……如鸳鸯相和。", "（摆尾拍起一片水花）", "（沉入水底，不再出声）" }
             },
             new BeastDef
             {
@@ -222,7 +231,8 @@ namespace Shanhai
                     new BeastMove("腾跃", 0, null, 6, "攀枝回气", 1, 0, 1),
                     new BeastMove("白猿怒臂", 9, null, 0, "怒而双臂连挥", 1, 0, 2),
                 },
-                drops = new[] { new BeastDrop("MIN_QUARTZ", 1, 2) }
+                drops = new[] { new BeastDrop("MIN_QUARTZ", 1, 2) },
+                lines = new[] { "嗷——！", "山石可不管你是谁！", "（长臂垂下，喘着粗气）" }
             },
             new BeastDef
             {
@@ -239,7 +249,8 @@ namespace Shanhai
                     new BeastMove("长嘶", 0, null, 8, "仰天长嘶回气", 1, 0, 1),
                     new BeastMove("赤尾连蹄", 5, null, 0, "赤尾扫过，连踢两记", 2, 0, 2),
                 },
-                drops = new[] { new BeastDrop("MAT_LUSHU_MANE", 1, 1), new BeastDrop("MIN_GOLD", 1, 1, 0.6f) }
+                drops = new[] { new BeastDrop("MAT_LUSHU_MANE", 1, 1), new BeastDrop("MIN_GOLD", 1, 1, 0.6f) },
+                lines = new[] { "呦——呦——如歌如谣。", "蹄下风声，你可跟得上？", "（赤尾低垂，歌声渐止）" }
             },
             new BeastDef
             {
@@ -256,7 +267,8 @@ namespace Shanhai
                     new BeastMove("判木音", 4, "stun", 0, "劈木之声震耳，令人眩晕"),
                     new BeastMove("旋甲冲撞", 10, null, 0, "旋身甲撞", 1, 0, 2),
                 },
-                drops = new[] { new BeastDrop("MAT_XUANGUI_SHELL", 1, 1) }
+                drops = new[] { new BeastDrop("MAT_XUANGUI_SHELL", 1, 1) },
+                lines = new[] { "咔……咔……（如判木之声）", "缩甲！你奈我何？", "（缓缓沉入泽中）" }
             },
             new BeastDef
             {
@@ -272,7 +284,8 @@ namespace Shanhai
                     new BeastMove("荆棘", 4, "poison", 0, "荆棘缠身染毒"),
                     new BeastMove("崩石", 11, null, 0, "崩落山石", 1, 0, 2),
                 },
-                drops = new[] { new BeastDrop("MAT_SPIRIT", 1, 1) }
+                drops = new[] { new BeastDrop("MAT_SPIRIT", 1, 1) },
+                lines = new[] { "山……在……看着你。", "石拳如山，落下便无回头！", "（山石化散，归于尘土）" }
             },
             new BeastDef
             {
@@ -288,7 +301,8 @@ namespace Shanhai
                     new BeastMove("蚀影", 4, "hitdown", 0, "墨影蚀目，视物不清"),
                     new BeastMove("墨雨", 6, "poison", 0, "泼墨成雨，沾之染毒", 1, 0, 2),
                 },
-                drops = new[] { new BeastDrop("MAT_INK_ESSENCE", 1, 1) }
+                drops = new[] { new BeastDrop("MAT_INK_ESSENCE", 1, 1) },
+                lines = new[] { "墨……能蚀去你的名字。", "（墨影翻涌，凝成箭矢）", "（墨迹散开，字迹重归纸上）" }
             },
             new BeastDef
             {
@@ -303,18 +317,123 @@ namespace Shanhai
                     new BeastMove("狐火", 11, "burnP", 0, "吐出幽幽狐火，灼烧"),
                     new BeastMove("九尾连击", 5, null, 0, "九尾连环抽打", 3),
                     new BeastMove("婴儿啼", 16, "charm", 0, "怒极而啼，闻者被魅惑", 1, 0, 1, true),
+                    new BeastMove("狐影连舞", 5, null, 0, "狐影重重，连环扑击", 2, 0, 2),
+                    new BeastMove("媚骨香", 6, "charm", 0, "异香惑心，闻者失神", 1, 0, 2),
+                    new BeastMove("毒火", 7, "poison", 0, "狐火淬毒，沾之染毒", 1, 0, 2),
+                    new BeastMove("九尾天狐", 14, "stun", 0, "九尾齐张，天狐降世——14 伤并眩晕", 1, 0, 3, true),
                 },
-                drops = new[] { new BeastDrop("MAT_FOX_TAIL", 1, 1), new BeastDrop("CURI_BRUSH", 1, 1, 0.5f) }
+                drops = new[] { new BeastDrop("MAT_FOX_TAIL", 1, 1), new BeastDrop("CURI_BRUSH", 1, 1, 0.5f) },
+                lines = new[] { "呵呵……又来了一位想录我名字的人。", "九尾齐张，你可接得住？", "（狐火明明灭灭，似笑非笑）", "（九尾缓缓伏下）" }
             },
         };
+
+        /// <summary>矿洞小怪（不入 9 兽图鉴，可反复遭遇；战胜得矿石与铜钱）。</summary>
+        public static readonly BeastDef[] MineBeasts =
+        {
+            new BeastDef
+            {
+                key = "mine_slime", name = "矿泥史莱姆", mountain = "堂庭矿洞",
+                quote = "矿道积水里凝出的泥团，白日也敢拦路。",
+                locText = "堂庭矿洞 · 浅层", dropsText = "铜钱、石块、赤铜矿",
+                element = WuXing.Water, maxHp = 26, repeatable = true, mob = true, coinMin = 12, coinMax = 22,
+                moves = new[]
+                {
+                    new BeastMove("黏液拍击", 5, null, 0, "甩出一团黏稠矿泥"),
+                    new BeastMove("酸液", 3, "poison", 0, "溅出带酸的泥浆"),
+                },
+                drops = new[] { new BeastDrop("MAT_STONE", 1, 2), new BeastDrop("MIN_COPPER", 1, 2, 0.6f) },
+                lines = new[] { "咕叽……咕叽……", "（黏泥甩了一地）", "咕……（摊成一滩）" },
+                moveSpeed = 1.25f, touchDmg = 3, aggroRange = 3.6f
+            },
+            new BeastDef
+            {
+                key = "mine_rat", name = "矿鼠", mountain = "堂庭矿洞",
+                quote = "在废弃矿道里窜来窜去的灰毛小鼠，专偷矿工的干粮。",
+                locText = "堂庭矿洞 · 浅层", dropsText = "铜钱、石块、赤铜矿",
+                element = WuXing.Earth, maxHp = 14, repeatable = true, mob = true, coinMin = 8, coinMax = 14,
+                moves = new[] { new BeastMove("啃咬", 3, null, 0, "扑上来咬一口") },
+                drops = new[] { new BeastDrop("MAT_STONE", 1, 1), new BeastDrop("MIN_COPPER", 1, 1, 0.4f) },
+                lines = new[] { "唧唧！", "（一溜烟窜了过来）", "唧……（缩回石缝）" },
+                moveSpeed = 2.25f, touchDmg = 2, aggroRange = 4.6f
+            },
+            new BeastDef
+            {
+                key = "mine_spider", name = "矿蛛", mountain = "堂庭矿洞",
+                quote = "伏在矿道暗处的灰背蜘蛛，毒牙上沾着矿尘。",
+                locText = "堂庭矿洞 · 中层", dropsText = "铜钱、赤铜矿、玄铁矿",
+                element = WuXing.Earth, maxHp = 20, repeatable = true, mob = true, coinMin = 14, coinMax = 24,
+                moves = new[] { new BeastMove("毒牙", 5, "poison", 0, "毒牙咬击"), new BeastMove("吐丝", 3, null, 0, "弹出蛛丝") },
+                drops = new[] { new BeastDrop("MIN_COPPER", 1, 2, 0.6f), new BeastDrop("MIN_IRON", 1, 1, 0.25f) },
+                lines = new[] { "嘶——", "（蛛丝从暗处弹出）", "（八足蜷起，缩回矿道顶）" },
+                moveSpeed = 1.7f, touchDmg = 4, aggroRange = 4.4f
+            },
+            new BeastDef
+            {
+                key = "mine_golem", name = "矿傀", mountain = "堂庭矿洞",
+                quote = "矿脉灵气凝成的岩石傀儡，步子沉，拳头更沉。",
+                locText = "堂庭矿洞 · 深层", dropsText = "铜钱、玄铁矿、石英",
+                element = WuXing.Earth, maxHp = 44, repeatable = true, mob = true, coinMin = 32, coinMax = 48,
+                moves = new[] { new BeastMove("岩拳", 9, null, 0, "沉重的岩石拳头"), new BeastMove("碎石崩落", 6, null, 0, "震落头顶碎石") },
+                drops = new[] { new BeastDrop("MIN_IRON", 1, 2, 0.7f), new BeastDrop("MIN_QUARTZ", 1, 1, 0.4f) },
+                lines = new[] { "轰……隆……", "（岩拳重重砸落）", "（矿傀碎成一地矿石）" },
+                moveSpeed = 0.95f, touchDmg = 6, aggroRange = 3.8f
+            },
+            new BeastDef
+            {
+                key = "mine_bat", name = "石蝠", mountain = "堂庭矿洞",
+                quote = "栖在矿洞穹顶的石翼小兽，闻声即扑。",
+                locText = "堂庭矿洞 · 中层", dropsText = "铜钱、赤铜矿、玄铁矿",
+                element = WuXing.Metal, maxHp = 22, repeatable = true, mob = true, coinMin = 14, coinMax = 24,
+                moves = new[]
+                {
+                    new BeastMove("俯冲", 6, null, 0, "自穹顶直扑而下"),
+                    new BeastMove("尖啸", 3, "hitdown", 0, "尖啸刺耳，令人目眩"),
+                },
+                drops = new[] { new BeastDrop("MIN_COPPER", 1, 2, 0.7f), new BeastDrop("MIN_IRON", 1, 1, 0.35f) },
+                lines = new[] { "吱——！", "（自穹顶俯冲而下）", "（跌落在碎石堆里）" },
+                moveSpeed = 2.0f, touchDmg = 3, aggroRange = 4.8f
+            },
+            new BeastDef
+            {
+                key = "mine_wisp", name = "矿灵", mountain = "堂庭矿洞",
+                quote = "矿脉深处一点游走的灵火，见人则燃。",
+                locText = "堂庭矿洞 · 深层", dropsText = "铜钱、玄铁矿、石英",
+                element = WuXing.Fire, maxHp = 32, repeatable = true, mob = true, coinMin = 20, coinMax = 34,
+                moves = new[]
+                {
+                    new BeastMove("矿火", 7, "burnP", 0, "喷出幽蓝矿火"),
+                    new BeastMove("灵石砸落", 8, null, 0, "掷下灼热的矿石"),
+                },
+                drops = new[] { new BeastDrop("MIN_IRON", 1, 2, 0.6f), new BeastDrop("MIN_QUARTZ", 1, 1, 0.3f) },
+                lines = new[] { "……（幽火一明一灭）", "（火星四溅）", "（灵火渐熄，只余一缕青烟）" },
+                moveSpeed = 1.5f, touchDmg = 5, aggroRange = 4.2f
+            },
+            new BeastDef
+            {
+                key = "jiuweihu_echo", name = "九尾狐影", mountain = "青丘之山",
+                quote = "九尾之一尾所化之影，替主拦路。",
+                locText = "—", dropsText = "九尾狐灵尾（概率）",
+                element = WuXing.Fire, maxHp = 18, repeatable = true, mob = true, coinMin = 0, coinMax = 0,
+                moves = new[] { new BeastMove("影扑", 5, null, 0, "狐影扑咬") },
+                drops = new[] { new BeastDrop("MAT_FOX_TAIL", 1, 1, 0.5f) },
+                lines = new[] { "……（沉默地挡在路前）", "（狐影一闪，扑了上来）", "（影散如烟）" }
+            },
+        };
+
+        /// <summary>图鉴里的 9 只异兽（不含矿洞小怪 / 狐影）。</summary>
+        public static readonly BeastDef[] Story = All;
 
         public static int Total => All.Length;
 
         public static BeastDef Get(string key)
         {
+            if (string.IsNullOrEmpty(key)) return null;
             foreach (var b in All) if (b.key == key) return b;
+            foreach (var b in MineBeasts) if (b.key == key) return b;
             return null;
         }
+
+        public static bool IsMob(BeastDef def) => def != null && def.mob;
 
         public static int CaughtCount
         {

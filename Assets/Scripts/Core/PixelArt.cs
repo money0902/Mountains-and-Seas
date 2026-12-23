@@ -67,5 +67,26 @@ namespace Shanhai
             Cache[path] = sprite;
             return sprite;
         }
+
+        public static readonly string[] Expressions = { "neutral", "smile", "angry", "sad", "shy", "surprise" };
+
+        /// <summary>带表情差分立绘：优先 Portraits/villagerN_expr、Portraits/npc{N+1}_expr，均缺失时回退基础立绘。</summary>
+        public static Sprite VillagerPortrait(int villagerIndex, string expr)
+        {
+            if (string.IsNullOrEmpty(expr) || expr == "neutral") return VillagerPortrait(villagerIndex);
+            string[] paths = { "Portraits/villager" + villagerIndex + "_" + expr, "Portraits/npc" + (villagerIndex + 1) + "_" + expr };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (Cache.TryGetValue(paths[i], out var cached))
+                {
+                    if (cached != null) return cached;
+                    continue;
+                }
+                var sp = Resources.Load<Sprite>("Art/" + paths[i]);
+                Cache[paths[i]] = sp;
+                if (sp != null) return sp;
+            }
+            return VillagerPortrait(villagerIndex);
+        }
     }
 }

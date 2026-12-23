@@ -118,14 +118,17 @@ namespace Shanhai
             const ItemPhase cur = ItemPhase.Current, farm = ItemPhase.Farming, fish = ItemPhase.Fishing,
                 kit = ItemPhase.Kitchen, bat = ItemPhase.Combat, side = ItemPhase.SideQuest;
 
-            // ---------------- 工具与武器（7）
+            // ---------------- 工具与武器（10）
             Add(l, "TOOL_AXE", "斧（木/铜/铁/玉）", T, 0, 1, cur, "", 0, false, "砍伐树木、迷谷树、大木桩与竹子；可在临川铁匠铺升级。");
             Add(l, "TOOL_PICK", "镐（木/铜/铁/玉）", T, 0, 1, cur, "", 0, false, "敲碎岩石与大岩石，采集矿石与玉璞；可在临川铁匠铺升级。");
             Add(l, "TOOL_SCYTHE", "镰刀", T, 0, 1, cur, "", 0, false, "割除杂草与蕨丛，获得纤维与少量采集物。");
             Add(l, "TOOL_HOE", "锄头", T, 0, 1, farm, "", 0, false, "把农田里的空地翻松，才能播种。每次耗体力 2 点。");
-            Add(l, "TOOL_CAN", "水壶", T, 0, 1, farm, "", 0, false, "给播了种的田块浇水。当天浇过水，休息后作物才会长大。每次耗体力 1 点。");
-            Add(l, "TOOL_ROD", "鱼竿", T, 0, 1, fish, "", 0, false, "钓鱼用的竿子。在池塘、水泽、溪流边的钓点按 F 垂钓；不同季节、天气与地点出没的鱼不同。");
-            Add(l, "WEAPON_SWORD", "桃木剑", W, 0, 1, bat, "", 0, false, "辟邪的桃木剑（战斗系统开放后可用）。");
+            Add(l, "TOOL_CAN", "水壶", T, 0, 1, farm, "", 0, false, "给播了种的田块浇水。当天浇过水，休息后作物才会长大。每次耗体力 2 点。");
+            Add(l, "TOOL_ROD", "鱼竿", T, 0, 1, fish, "", 0, false, "钓鱼用的竿子。在池塘、水泽、溪流边的钓点按 F 垂钓（每次耗体力 2 点）；不同季节、天气与地点出没的鱼不同。");
+            Add(l, "WEAPON_SWORD", "桃木剑", W, 0, 1, bat, "", 0, false, "辟邪的桃木剑，轻巧顺手。矿洞里手持按 F / 空格 / 鼠标左键自由挥击，伤害 4；可在临川铁匠铺换更好的武器。");
+            Add(l, "WEAPON_COPPER_SWORD", "赤铜剑", W, 0, 1, bat, "", 0, false, "赤铜锻打的短剑。矿洞里自由挥击，伤害 7。");
+            Add(l, "WEAPON_IRON_SWORD", "玄铁剑", W, 0, 1, bat, "", 0, false, "玄铁沉剑。矿洞里自由挥击，伤害 11。");
+            Add(l, "WEAPON_JADE_SWORD", "白玉剑", W, 0, 1, bat, "", 0, false, "白玉为锋的剑。矿洞里自由挥击，伤害 16。");
 
             // ---------------- 基础材料（13）
             Add(l, "MAT_WOOD", "木头", M, 2, 999, cur, "woodshop:1.0", 0, false, "砍伐普通树得到的木料，建材与工具升级的基础。");
@@ -306,6 +309,20 @@ namespace Shanhai
             Mark(l, "FD_MOONDEW", "《南山经》· 青丘之山", "有兽焉，其状如狐而九尾，其音如婴儿，能食人，食者不蛊。");
             Mark(l, "FD_STARDRINK", "《南山经》· 招摇之山", "有兽焉，其状如禺而白耳，伏行人走，其名曰狌狌，食之善走。");
             Mark(l, "FD_TAOSU", "《南山经》· 堂庭之山", "又东三百里，曰堂庭之山，多棪木，多白猿，多水玉，多黄金。");
+
+            // ---------------- v0.5 农事 / 钓鱼 / 归庐升级 / 祭典（16）
+            Add(l, "FERT_BASIC", "基础肥", M, 20, 999, farm, "", 0, false, "施在翻好的田块上：收获时提升品质（升一星）的概率 +10%；可制作。");
+            Add(l, "FERT_GOOD", "优质肥", M, 45, 999, farm, "", 0, false, "施在翻好的田块上：收获时提升品质（升一星）的概率 +25%；可制作。");
+            Add(l, "FERT_FAST", "速生肥", M, 35, 999, farm, "", 0, false, "施在翻好的田块上：作物下次浇水生长时额外长 1 天（肥料随即耗尽）；可制作。");
+            Add(l, "SPRINKLER_1", "初级洒水器", M, 120, 99, farm, "", 0, false, "放在农田里（选中后对田块按 F）：每天清晨自动浇灌十字四格；可制作。");
+            Add(l, "SPRINKLER_2", "优质洒水器", M, 420, 99, farm, "", 0, false, "放在农田里：每天清晨自动浇灌周围 3×3 九格；可制作。");
+            Add(l, "SPRINKLER_3", "灵泉洒水器", M, 1200, 99, farm, "", 0, false, "放在农田里：每天清晨自动浇灌周围 5×5 二十五格；可制作。");
+            Add(l, "SCARECROW", "稻草人", M, 60, 99, farm, "", 0, false, "放在农田里：8 格范围内的作物长得更好（品质提升概率 +10%）；可制作。");
+            Add(l, "BAIT", "鱼饵", M, 8, 999, fish, "grocery:0.6", 0, false, "垂钓时自动消耗 1 份：更容易遇到稀有的鱼，钓起时还有机会附赠古物。");
+            Add(l, "GREENHOUSE", "温室棚架", M, 0, 9, farm, "", 0, false, "在杂货铺买来后在背包里使用：在青禾农场搭起温室，此后种庄稼不受季节限制。", true);
+            Add(l, "BED_UPGRADE", "归庐·软榻", M, 0, 9, farm, "", 0, false, "在背包里使用：给归庐换上软榻，此后每次睡醒体力上限 +10。", true);
+            Add(l, "KITCHEN_UPGRADE", "归庐·大灶", M, 0, 9, farm, "", 0, false, "在背包里使用：给归庐灶台扩容，此后烹饪可一次做两份（食材各耗两份）。", true);
+            Add(l, "FEST_TICKET", "临川祭券", M, 30, 999, side, "curio:0.5", 0, false, "祭典小游戏赢来的兑换券，可在祭典限定兑换处换购限定物品（每季每种限兑 1 次）。");
 
             return db;
         }

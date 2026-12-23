@@ -38,6 +38,40 @@ namespace Shanhai
 
         static GameStateManager State => GameStateManager.EnsureInstance();
 
+        // ------------------------------------------------------------ 每日补货（v0.5）
+        /// <summary>种子每日限购 6 包，过夜补满；其它商品（含鱼饵）不限。</summary>
+        public static int DailyLimit(string shopId, ShopGoods goods)
+        {
+            if (goods == null || goods.limitedOne || string.IsNullOrEmpty(goods.itemId)) return 0;
+            if (shopId == "grocery" && goods.itemId.StartsWith("SD_")) return 6;
+            return 0;
+        }
+
+        static string StockPrefix(string itemId) => "shopbuy_" + State.day + "_" + ItemDatabase.BaseId(itemId) + "_";
+
+        public static int BoughtToday(string itemId)
+        {
+            string prefix = StockPrefix(itemId);
+            int n = 0;
+            while (InventoryManager.HasFlag(prefix + (n + 1))) n++;
+            return n;
+        }
+
+        /// <summary>今日剩余可买数量；-1 表示不限量。</summary>
+        public static int Remaining(string shopId, ShopGoods goods)
+        {
+            int limit = DailyLimit(shopId, goods);
+            if (limit <= 0) return -1;
+            return Mathf.Max(0, limit - BoughtToday(goods.itemId));
+        }
+
+        /// <summary>过夜补货：清除今日购买计数（由 MapController 在 day++ 后调用）。</summary>
+        public static void OnNewDay()
+        {
+            State.EnsureDefaults();
+            InventoryManager.RemoveFlagWithPrefix("shopbuy_");
+        }
+
         // ------------------------------------------------------------ 收购价
         static bool TagMatches(string tag, string shopId)
         {
@@ -100,10 +134,22 @@ namespace Shanhai
                 if (!found) { msg = "已经被人买走了。"; return false; }
             }
             int total = goods.price * count;
+            int left = Remaining(shop.id, goods);
+            if (left >= 0 && count > left)
+            {
+                msg = left <= 0 ? "今天的「" + def.name + "」卖完了，明日再来吧。" : "今日只剩 " + left + " 份「" + def.name + "」了。";
+                return false;
+            }
             if (PlayerStats.Coins < total) { msg = "铜钱不够（还差 " + (total - PlayerStats.Coins) + " 文）。"; return false; }
             if (!InventoryManager.CanAdd(goods.itemId, count)) { msg = "背包已满，放不下了。"; return false; }
             if (!PlayerStats.SpendCoins(total)) { msg = "铜钱不够。"; return false; }
             InventoryManager.TryAdd(goods.itemId, count);
+            if (left >= 0)
+            {
+                int bought = BoughtToday(goods.itemId);
+                string prefix = StockPrefix(goods.itemId);
+                for (int i = 0; i < count; i++) InventoryManager.SetFlag(prefix + (bought + i + 1));
+            }
             if (goods.limitedOne && shop.id == "curio")
             {
                 // 回流柜里卖掉的位置留空（数组长度仍为 3），剩下的继续在售，直到下次休息才整柜刷新
@@ -356,6 +402,30 @@ namespace Shanhai
             if (!def.usable) { msg = def.name + " 不能直接使用。"; return false; }
 
             string buffId = BeastService.SpecialtyBuffId(def.id);
+            if (def.id == "GREENHOUSE")
+            {
+                InventoryManager.SetFlag("greenhouse");
+                InventoryManager.RemoveAt(slotIndex, 1);
+                AudioService.PlaySfx("sfx_craft");
+                msg = "温室棚架搭好了！此后青禾农场里的庄稼不受季节限制。";
+                return true;
+            }
+            if (def.id == "BED_UPGRADE")
+            {
+                InventoryManager.SetFlag("home_bed");
+                InventoryManager.RemoveAt(slotIndex, 1);
+                AudioService.PlaySfx("sfx_craft");
+                msg = "给归庐换上了软榻：此后每次睡醒，体力上限 +10。";
+                return true;
+            }
+            if (def.id == "KITCHEN_UPGRADE")
+            {
+                InventoryManager.SetFlag("home_kitchen2");
+                InventoryManager.RemoveAt(slotIndex, 1);
+                AudioService.PlaySfx("sfx_craft");
+                msg = "灶台扩容完毕：此后烹饪可一次做两份。";
+                return true;
+            }
             if (def.fullRestore)
             {
                 PlayerStats.FullRestore();

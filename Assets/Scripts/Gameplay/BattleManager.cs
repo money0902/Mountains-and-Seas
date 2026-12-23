@@ -30,6 +30,9 @@ namespace Shanhai
             public int moveIdx;
             public int dodge;          // 伏行闪避：闪避率 %
             public int dodgeTurns;
+            public int phase = 1;      // 九尾狐：1 / 2 / 3 阶段
+            public int exhaust;        // 力竭：剩余无法行动的回合（放完怒气大招后）
+            public int lineIdx = 1;    // 战斗台词轮换（0 为开场白）
             public BeastMove intent;
             public readonly List<StatusInst> fx = new List<StatusInst>();
             public bool Alive => hp > 0;
@@ -133,8 +136,13 @@ namespace Shanhai
             string names = n > 1 ? def.name + " ×" + n : def.name;
             AddLog(st, names + "拦在了面前！（" + WuXingUtil.Colored(def.element)
                 + " · 弱" + WuXingUtil.Names[(int)WuXingUtil.CounterOf(def.element)] + "）");
+            AddLog(st, "当前难度：" + GameSettings.BattleDifficultyName + (GameSettings.IsEasy ? "（异兽伤害降低、落败不扣铜钱）" : "（原版规则）") + "。");
+            if (def.lines != null && def.lines.Length > 0)
+                AddLog(st, "<color=#E8C060>" + def.name + "：「" + def.lines[0] + "」</color>");
             if (def.elite) AddLog(st, def.name + "是精英异兽：体力过半后会换招。");
-            if (def.boss) AddLog(st, def.name + "怒意深沉：怒气满时将放出「" + def.BigMove.name + "」！");
+            if (def.key == "jiuweihu")
+                AddLog(st, def.name + "三阶段：体力 67% 与 34% 时蜕变，怒满将放出「九尾天狐」；残血时会分出狐影。");
+            else if (def.boss) AddLog(st, def.name + "怒意深沉：怒气满时将放出「" + def.BigMove.name + "」！");
 
             // 特品增益：开战时一次性结算并清空（无论胜负，下一场需重新食用）
             var pending = PlayerStats.PendingBuffs;
@@ -233,17 +241,108 @@ namespace Shanhai
         }
 
         // ------------------------------------------------------------ 意图
+        public static int AngerMaxOf(EnemyInst e)
+        {
+            if (e == null || e.def == null) return 0;
+            return e.def.angerMax;
+        }
+
+        /// <summary>当前阶段可用的大招（九尾狐一阶段「婴儿啼」、三阶段「九尾天狐」）。</summary>
+        public static BeastMove BigMoveOf(EnemyInst e)
+        {
+            if (e == null || e.def == null || e.def.moves == null) return null;
+            BeastMove best = null;
+            foreach (var m in e.def.moves)
+            {
+                if (!m.big) continue;
+                if (m.phase > e.phase) continue;
+                if (best == null || m.phase >= best.phase) best = m;
+            }
+            return best ?? e.def.BigMove;
+        }
+
+        public static string BigNameOf(EnemyInst e)
+        {
+            var bm = BigMoveOf(e);
+            return bm != null ? bm.name : "绝招";
+        }
+
+        static int PhaseFor(EnemyInst e)
+        {
+            var def = e.def;
+            if (def.key == "jiuweihu")
+            {
+                if (e.maxHp <= 0) return 1;
+                float pct = e.hp * 100f / e.maxHp;
+                if (pct <= 34f) return 3;
+                if (pct <= 67f) return 2;
+                return 1;
+            }
+            if (def.elite && e.hp * 2 <= e.maxHp) return 2;
+            return 1;
+        }
+
+        /// <summary>体力跌破阶段线（九尾狐 67% / 34%）时切换阶段、换招并插入过场。</summary>
+        static void CheckPhase(State st, EnemyInst e)
+        {
+            if (e == null || !e.Alive || e.def == null) return;
+            if (e.def.key != "jiuweihu") return;
+            int np = PhaseFor(e);
+            if (np <= e.phase) return;
+            e.phase = np;
+            if (np == 2)
+            {
+                e.moveIdx = 0;
+                AddLog(st, "<color=#E06A5A>九尾狐气息陡变！墨气与狐火缠作一团——「……你竟能把我逼到这一步。」</color>");
+                AddLog(st, "九尾狐进入第二阶段：每回合自回 2 点体力，招式附带中毒与魅惑。");
+            }
+            else if (np == 3)
+            {
+                e.moveIdx = 0;
+                e.anger = 0;
+                AddLog(st, "<color=#E06A5A>九尾齐张，赤霞漫过狐祠——「青丘之主，岂容凡人录名！」</color>");
+                AddLog(st, "九尾狐进入第三阶段：怒气条启用，满怒将放出「九尾天狐」（14 伤并眩晕），随后力竭一回合。");
+                bool hasEcho = false;
+                foreach (var o in st.enemies) if (o.Alive && o.def != null && o.def.key == "jiuweihu_echo") { hasEcho = true; break; }
+                if (!hasEcho && st.enemies.Count < 2)
+                {
+                    var echoDef = BeastService.Get("jiuweihu_echo");
+                    if (echoDef != null)
+                    {
+                        var echo = new EnemyInst { def = echoDef, maxHp = echoDef.maxHp, hp = echoDef.maxHp, name = echoDef.name };
+                        echo.intent = PickIntent(echo);
+                        st.enemies.Add(echo);
+                        AddLog(st, "<color=#E8C060>九尾狐长嚎一声，一道狐影自墨气中分出身来！</color>");
+                    }
+                }
+            }
+            e.intent = PickIntent(e);
+        }
+
         static BeastMove PickIntent(EnemyInst e)
         {
             var def = e.def;
-            if (def.boss && def.angerMax > 0 && e.anger >= def.angerMax && def.BigMove != null)
-                return def.BigMove;
+            if (def.boss && def.angerMax > 0 && e.anger >= def.angerMax)
+            {
+                var big = BigMoveOf(e);
+                if (big != null) return big;
+            }
             bool low = def.elite && e.hp * 2 <= e.maxHp;
+            int curPhase = def.key == "jiuweihu" ? e.phase : 1;
             var pool = new List<BeastMove>();
             foreach (var m in def.moves)
             {
                 if (m.big) continue;
-                if (m.phase == 2 && !low) continue;
+                if (def.key == "jiuweihu")
+                {
+                    if (m.phase == 1 && curPhase == 2) continue;   // 二阶段起换成新招
+                    if (m.phase == 2 && curPhase < 2) continue;
+                    if (m.phase > curPhase) continue;
+                }
+                else
+                {
+                    if (m.phase == 2 && !low) continue;
+                }
                 pool.Add(m);
             }
             if (pool.Count == 0) return def.moves[0];
@@ -465,8 +564,10 @@ namespace Shanhai
             if (e.hp <= 0)
             {
                 AddLog(st, "<color=#E8C060>" + e.name + "倒下了！</color>");
+                SayLine(st, e, true);
                 return;
             }
+            CheckPhase(st, e);
             if (landed > 0 && !string.IsNullOrEmpty(card.fx))
             {
                 switch (card.fx)
@@ -573,6 +674,16 @@ namespace Shanhai
                 return;
             }
 
+            if (e.exhaust > 0)
+            {
+                e.exhaust--;
+                AddLog(st, e.name + "力竭未复，喘息一回合。");
+                e.intent = PickIntent(e);
+                return;
+            }
+
+            SayLine(st, e);
+
             if (mv.healSelf > 0)
             {
                 int before = e.hp;
@@ -593,7 +704,7 @@ namespace Shanhai
                 for (int i = 0; i < hits && st.playerHp > 0; i++)
                 {
                     if (dodge > 0 && Random.Range(0, 100) < dodge) { dodged++; continue; }
-                    int dmg = mv.dmg;
+                    int dmg = Mathf.Max(1, Mathf.RoundToInt(mv.dmg * GameSettings.EnemyDamageMul));
                     if (st.shield > 0)
                     {
                         int absorbed = Mathf.Min(st.shield, dmg);
@@ -630,13 +741,28 @@ namespace Shanhai
                 {
                     e.anger = 0;
                     AddLog(st, e.name + "的怒气宣泄一空。");
+                    if (def.key == "jiuweihu" && mv.phase >= 3)
+                    {
+                        e.exhaust = 1;
+                        AddLog(st, e.name + "放出「" + mv.name + "」后力竭，下一回合无法行动！");
+                    }
                 }
                 else
                 {
                     e.anger = Mathf.Min(def.angerMax, e.anger + 1);
                     if (e.anger >= def.angerMax)
-                        AddLog(st, "<color=#E06A5A>" + e.name + "怒气已满，下一招将是「" + def.BigMove.name + "」！</color>");
+                    {
+                        var bm = BigMoveOf(e);
+                        if (bm != null) AddLog(st, "<color=#E06A5A>" + e.name + "怒气已满，下一招将是「" + bm.name + "」！</color>");
+                    }
                 }
+            }
+            // 九尾狐二阶段：每回合自回 2 点体力
+            if (def.key == "jiuweihu" && e.phase == 2 && e.Alive && e.hp > 0 && e.hp < e.maxHp)
+            {
+                int before = e.hp;
+                e.hp = Mathf.Min(e.maxHp, e.hp + 2);
+                if (e.hp > before) AddLog(st, e.name + "在墨气中回气，回复 " + (e.hp - before) + " 点体力。");
             }
             e.intent = PickIntent(e);
         }
@@ -694,8 +820,10 @@ namespace Shanhai
                 if (e.hp <= 0)
                 {
                     AddLog(st, "<color=#E8C060>" + e.name + "倒下了！</color>");
+                    SayLine(st, e, true);
                     break;
                 }
+                CheckPhase(st, e);
             }
         }
 
@@ -707,6 +835,7 @@ namespace Shanhai
                 var s = st.playerFx[i];
                 if (s.id != "poison" && s.id != "burnP") continue;
                 int dmg = s.id == "poison" ? Mathf.Max(1, Mathf.RoundToInt(st.playerHpMax * 0.05f)) : 6;
+                dmg = Mathf.Max(1, Mathf.RoundToInt(dmg * GameSettings.EnemyDamageMul));
                 st.playerHp = Mathf.Max(0, st.playerHp - dmg);
                 AddLog(st, "你受「" + StatusName(s.id) + "」折磨，损失 " + dmg + " 点气血（" + st.playerHp + "/" + st.playerHpMax + "）。");
                 s.turns--;
@@ -769,11 +898,18 @@ namespace Shanhai
             var def = st.Def;
             var gs = GameStateManager.EnsureInstance();
 
-            bool first = !def.Caught;
-            InventoryManager.SetFlag(def.FlagKey);
-            st.firstCatch = first;
+            bool first = !def.mob && !def.Caught;
+            if (!def.mob)
+            {
+                InventoryManager.SetFlag(def.FlagKey);
+                st.firstCatch = first;
+            }
 
-            if (first)
+            if (def.mob)
+            {
+                AddLog(st, "你击退了" + def.name + "。");
+            }
+            else if (first)
             {
                 var card = BeastService.CardOfBeast(def.key);
                 if (card != null)
@@ -830,10 +966,27 @@ namespace Shanhai
             if (st.phase == Phase.Lost) return;
             st.phase = Phase.Lost;
             GameStateManager.EnsureInstance().battleLosses++;
-            int remain = Mathf.Max(10, Mathf.FloorToInt(st.playerHpMax * 0.3f));
+            int remain = Mathf.Max(10, Mathf.FloorToInt(st.playerHpMax * (GameSettings.IsEasy ? 0.5f : 0.3f)));
             st.playerHp = 0;
             PlayerStats.Hp = remain;
             AddLog(st, "你眼前一黑，倒了下去……醒来时气血只剩 " + remain + "/" + st.playerHpMax + "。");
+        }
+
+        static void SayLine(State st, EnemyInst e, bool death = false)
+        {
+            var lines = e != null && e.def != null ? e.def.lines : null;
+            if (lines == null || lines.Length == 0) return;
+            string line;
+            if (death) line = lines[lines.Length - 1];
+            else
+            {
+                int span = Mathf.Max(1, lines.Length - 1);
+                int idx = e.lineIdx % span;
+                line = lines[idx];
+                e.lineIdx = (idx + 1) % span;
+            }
+            if (!string.IsNullOrEmpty(line))
+                AddLog(st, "<color=#E8C060>" + e.name + "：「" + line + "」</color>");
         }
 
         public static void AddLog(State st, string line)

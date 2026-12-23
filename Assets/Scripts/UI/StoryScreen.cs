@@ -679,11 +679,18 @@ namespace Shanhai
             lineRevealed = false;
             lineActive = true;
             int shown = 0;
-            float acc = 0f;
+            float acc = 0f, autoTimer = 0f;
 
             while (true)
             {
                 if (skipRequested)
+                {
+                    lineActive = false;
+                    yield break;
+                }
+
+                bool fastHold = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+                if (fastHold && lineRevealed)
                 {
                     lineActive = false;
                     yield break;
@@ -707,7 +714,7 @@ namespace Shanhai
 
                 if (!lineRevealed)
                 {
-                    acc += Time.unscaledDeltaTime * TypeSpeed;
+                    acc += Time.unscaledDeltaTime * TypeSpeed * GameSettings.TextSpeedFactor * (fastHold ? 4f : 1f);
                     int target = Mathf.Min(full.Length, Mathf.FloorToInt(acc));
                     if (target != shown)
                     {
@@ -716,6 +723,17 @@ namespace Shanhai
                     }
                     if (shown >= full.Length) lineRevealed = true;
                 }
+                else if (GameSettings.AutoPlay)
+                {
+                    autoTimer += Time.unscaledDeltaTime;
+                    if (autoTimer >= Mathf.Max(0.5f, 1.5f / Mathf.Max(0.3f, GameSettings.TextSpeedFactor)))
+                    {
+                        autoTimer = 0f;
+                        lineActive = false;
+                        yield break;
+                    }
+                }
+                else autoTimer = 0f;
 
                 yield return null;
             }

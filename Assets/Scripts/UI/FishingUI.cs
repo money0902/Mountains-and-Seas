@@ -31,6 +31,7 @@ namespace Shanhai
         string spotTag = "";
         string spotLabel = "";
         FishDef fish;
+        bool usedBait;
         float zoneCenter;
         float zoneHalf;
         float markerPos;   // -1..1
@@ -85,21 +86,25 @@ namespace Shanhai
 
         public void Bind(MapController controller) => map = controller;
 
-        public void Open(string tag, string label, FishDef f)
+        public void Open(string tag, string label, FishDef f, bool bait = false)
         {
             if (root == null) return;
             spotTag = tag ?? "";
             spotLabel = string.IsNullOrEmpty(label) ? "水边" : label;
             fish = f;
+            usedBait = bait;
             phase = Phase.Playing;
             zoneHalf = FishingService.ZoneHalfOf(fish);
             float lim = Mathf.Max(0f, 1f - zoneHalf);
             zoneCenter = Random.Range(-lim, lim);
             markerPos = -1f;
-            titleText.text = "垂 钓 · " + spotLabel;
+            titleText.text = "垂 钓 · " + spotLabel + (bait ? " · 已挂鱼饵" : "");
             stateText.text = "浮标轻颤…… 看准时机提竿！";
             stateText.color = Palette.Ink;
-            hintText.text = "金色区域就是鱼群所在，按 空格 / 回车 或点击「提 竿」";
+            string hintLine = "金色区域就是鱼群所在，按 空格 / 回车 或点击「提 竿」";
+            if (bait) hintLine += "　·　鱼饵生效：稀鱼更易上钩，还可能带起宝藏";
+            if (FishingService.RodUpgraded) hintLine += "　·　鱼竿手感升级：判定区 +20%";
+            hintText.text = hintLine;
             fishPic.enabled = false;
             fishName.text = "";
             fishDesc.text = "";
@@ -171,6 +176,17 @@ namespace Shanhai
                     fishPic.enabled = fishPic.sprite != null;
                     fishName.text = ItemDatabase.FullName(fish.id) + (first ? "　（鱼谱新收录）" : "");
                     fishDesc.text = "可卖 " + def.price + " 文　·　" + fish.hint;
+                    // 鱼饵宝藏：概率附赠一件古物
+                    if (usedBait && Random.value < 0.3f)
+                    {
+                        string[] treasures = { "CURI_PAGE", "CURI_XUN", "CURI_DING", "CURI_BI", "CURI_BONE", "CURI_MIRROR", "CURI_BELL" };
+                        string tid = treasures[Random.Range(0, treasures.Length)];
+                        if (InventoryManager.TryAdd(tid, 1))
+                        {
+                            fishDesc.text += "\n还带起一件古物「" + ItemDatabase.FullName(tid) + "」×1！";
+                            if (map != null && map.hud != null) map.hud.ToastItem(tid, 1);
+                        }
+                    }
                     if (map != null)
                     {
                         map.RequestSave();

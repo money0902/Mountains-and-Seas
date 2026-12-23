@@ -4,19 +4,48 @@ using UnityEngine;
 namespace Shanhai
 {
     /// <summary>
-    /// B3 堂庭矿洞：从堂庭山道进入的同场景偏移房间（中心 300,0，22×13），共 5 层。
+    /// B3 堂庭矿洞：从堂庭山道进入的同场景偏移房间（中心 300,0，22×13），共 15 层。
     /// 每层随机分布矿岩（越深越硬、矿石越稀有），最深层有极低概率挖到五色玉英 / 古物；
+    /// 每 5 层为电梯层（解锁后可乘电梯直达）并有 1 个每日宝箱；矿道中游荡着实时小怪（用武器自由挥击，不再回合制）。
     /// 每天重置回第 1 层。镐的品级（木 1 / 铜 2 / 铁 4 / 玉 6）决定几下挖开。
     /// </summary>
     public static class MineManager
     {
-        public const int MaxDepth = 5;
+        public const int MaxDepth = 15;
+        public const int ElevatorStep = 5;
         public const float CenterX = 300f, CenterY = 0f;
         public static readonly Vector2 EntryPos = new Vector2(300f, -4.2f);
+        public static readonly Vector2 ElevatorPos = new Vector2(CenterX - 6.6f, 4.6f);
+        public static readonly Vector2 ChestPos = new Vector2(CenterX + 6.0f, -4.6f);
 
         public static int CurrentDepth { get; private set; }
         static GameObject roomGo;
         static RoomDef room;
+        static GameObject chestGo;
+
+        /// <summary>已解锁的最高电梯层（0 = 尚未解锁任何电梯）。</summary>
+        public static int HighestElevator()
+        {
+            int best = 0;
+            for (int d = ElevatorStep; d < MaxDepth; d += ElevatorStep)
+                if (InventoryManager.HasFlag("mine_elev_" + d)) best = d;
+            return best;
+        }
+
+        public static List<int> UnlockedElevators()
+        {
+            var list = new List<int>();
+            for (int d = ElevatorStep; d < MaxDepth; d += ElevatorStep)
+                if (InventoryManager.HasFlag("mine_elev_" + d)) list.Add(d);
+            return list;
+        }
+
+        public static string ChestFlag(int depth, int day) => "mine_chest_" + depth + "_" + day;
+
+        public static void HideChest()
+        {
+            if (chestGo != null) chestGo.SetActive(false);
+        }
 
         struct OreDrop { public string id; public int min, max; public float chance; }
 
@@ -40,6 +69,7 @@ namespace Shanhai
             if (roomGo != null) Object.Destroy(roomGo);
             roomGo = null;
             room = null;
+            chestGo = null;
             CurrentDepth = 0;
         }
 
@@ -73,10 +103,11 @@ namespace Shanhai
                     Add("MIN_FIVE_JADE", 1, 1, 1f); Add("@ARTIFACT", 1, 1, 1.2f);
                     break;
                 default:
-                    Add("MIN_GOLD", 1, 2, 18f); Add("MIN_MICA", 1, 1, 12f); Add("MIN_CINNABAR", 1, 1, 10f);
-                    Add("MIN_GEODE", 1, 1, 13f); Add("MIN_CHALCEDONY", 1, 1, 10f); Add("MIN_WHITE_JADE", 1, 1, 12f);
-                    Add("MIN_QUARTZ", 1, 1, 7f); Add("MIN_IRON", 1, 2, 8f); Add("MIN_FIVE_JADE", 1, 1, 5f);
-                    Add("@ARTIFACT", 1, 1, 2.5f);
+                    bool deep = depth >= 10;
+                    Add("MIN_GOLD", 1, 2, deep ? 22f : 18f); Add("MIN_MICA", 1, 1, 12f); Add("MIN_CINNABAR", 1, 1, 10f);
+                    Add("MIN_GEODE", 1, 1, 13f); Add("MIN_CHALCEDONY", 1, 1, 10f); Add("MIN_WHITE_JADE", 1, 1, deep ? 16f : 12f);
+                    Add("MIN_QUARTZ", 1, 1, 7f); Add("MIN_IRON", 1, 2, 8f); Add("MIN_FIVE_JADE", 1, 1, deep ? 8f : 5f);
+                    Add("@ARTIFACT", 1, 1, deep ? 4f : 2.5f);
                     break;
             }
             float total = 0f;
@@ -233,7 +264,8 @@ namespace Shanhai
             roomGo.transform.position = new Vector3(CenterX, CenterY, 0f);
             var def = roomGo.AddComponent<RoomDef>();
             def.id = "mine_L" + depth;
-            def.title = "堂庭矿洞 · 第 " + depth + " 层" + (depth == MaxDepth ? "（最深处）" : "");
+            bool elevFloor = depth % ElevatorStep == 0;
+            def.title = "堂庭矿洞 · 第 " + depth + " 层" + (depth == MaxDepth ? "（最深处）" : (elevFloor ? "（电梯层）" : ""));
             def.center = new Vector2(CenterX, CenterY);
             def.size = new Vector2(22f, 13f);
             def.entryPos = EntryPos;
@@ -260,26 +292,69 @@ namespace Shanhai
             if (depth < MaxDepth)
                 MakeMineInteractable(roomGo.transform, "MineLadderDown", new Vector2(CenterX + 8.6f, 4.6f), InteractKind.MineLadder, "沿绳梯下到第 " + (depth + 1) + " 层");
 
+            // 电梯：每下到 5 的倍数层即解锁该层电梯，可在入口或电梯层之间直达
+            if (elevFloor && !InventoryManager.HasFlag("mine_elev_" + depth))
+            {
+                InventoryManager.SetFlag("mine_elev_" + depth);
+                if (map != null && map.hud != null) map.hud.Toast("发现矿洞电梯！第 " + depth + " 层已可从入口直达。");
+            }
+            if (elevFloor || depth == 1)
+            {
+                var elev = MakeMineInteractable(roomGo.transform, "MineElevator", ElevatorPos, InteractKind.MineElevator,
+                    elevFloor ? "乘坐矿洞电梯 · 前往已解锁的电梯层" : "矿洞电梯 · 直达已解锁的电梯层");
+                elev.radius = 1.8f;
+                SpawnDecoProp(roomGo.transform, "sign", ElevatorPos + new Vector2(0f, 0.3f), 1f, new Color(0.72f, 0.84f, 0.92f));
+            }
+
+            // 宝箱层：每 5 层 1 个每日宝箱（铜钱 / 矿石 / 古卷）
+            if (elevFloor)
+            {
+                bool opened = InventoryManager.HasFlag(ChestFlag(depth, s.day));
+                chestGo = SpawnMineChest(roomGo.transform, ChestPos);
+                if (!opened)
+                {
+                    var chest = MakeMineInteractable(roomGo.transform, "MineChest", ChestPos, InteractKind.MineChest, "打开矿洞宝箱（每日 1 次）");
+                    chest.arg = depth.ToString();
+                    chest.radius = 1.8f;
+                }
+                else if (chestGo != null) chestGo.SetActive(false);
+            }
+
             // 矿岩分布（确定性随机：同一天同一层布局一致）
             var rng = new System.Random(s.day * 997 + depth * 37 + 5);
             var table = OreTable(depth);
-            int want = 9 + depth * 2;
-            int baseHp = 4 + depth * 2;
             var placed = new List<Vector2>();
             placed.Add(EntryPos);
             placed.Add(new Vector2(CenterX - 8.6f, -4.6f));
             placed.Add(new Vector2(CenterX + 8.6f, 4.6f));
-            int guard = 0;
-            while (placed.Count - 3 < want && guard++ < 400)
+            placed.Add(ElevatorPos);
+            placed.Add(ChestPos);
+            placed.Add(new Vector2(CenterX - 2.0f, 5.8f));
+            placed.Add(new Vector2(CenterX + 5.0f, -5.7f));
+            placed.Add(new Vector2(CenterX - 9.6f, -1.0f));
+            placed.Add(new Vector2(CenterX + 8.8f, 2.6f));
+
+            // 矿洞小怪（实时游荡，不再回合制）：浅层史莱姆/矿鼠，中层石蝠/矿蛛，深层矿灵/矿傀
+            string[] mobPool = depth <= 2 ? new[] { "mine_slime", "mine_rat", "mine_rat" }
+                : depth <= 5 ? new[] { "mine_slime", "mine_bat", "mine_rat", "mine_spider" }
+                : depth <= 9 ? new[] { "mine_bat", "mine_wisp", "mine_spider", "mine_golem" }
+                : new[] { "mine_bat", "mine_wisp", "mine_golem", "mine_golem", "mine_spider" };
+            int mobCount = Mathf.Clamp(2 + depth / 5, 2, 5);
+            for (int m = 0; m < mobCount; m++)
             {
-                float x = (float)(rng.NextDouble() * 17.6 - 8.8);
-                float y = (float)(rng.NextDouble() * 8.8 - 4.4);
-                if (Mathf.Abs(x) < 1.4f && y < -2.6f) continue;  // 落点周围留空
-                var p = new Vector2(CenterX + x, y);
-                bool ok = true;
-                for (int i = 0; i < placed.Count; i++)
-                    if (Vector2.Distance(placed[i], p) < 1.75f) { ok = false; break; }
-                if (!ok) continue;
+                Vector2 p;
+                if (!PickFreePos(rng, placed, 1.9f, 8.2f, 4.8f, out p, 1.6f)) continue;
+                placed.Add(p);
+                SpawnMob(roomGo.transform, mobPool[rng.Next(mobPool.Length)], p, depth);
+            }
+
+            int want = 8 + Mathf.Min(depth, 8) + depth;
+            int baseHp = 4 + depth * 2;
+            int guard = 0;
+            while (placed.Count - 9 - mobCount < want && guard++ < 600)
+            {
+                Vector2 p;
+                if (!PickFreePos(rng, placed, 1.75f, 8.8f, 4.4f, out p, 1.4f)) continue;
                 placed.Add(p);
                 float r = (float)rng.NextDouble();
                 int hp = baseHp + (r < 0.3f ? 2 : 0);
@@ -288,6 +363,47 @@ namespace Shanhai
 
             room = def;
             return def;
+        }
+
+        static bool PickFreePos(System.Random rng, List<Vector2> placed, float minDist, float halfX, float halfY, out Vector2 pos, float entryClear)
+        {
+            pos = Vector2.zero;
+            for (int attempt = 0; attempt < 80; attempt++)
+            {
+                float x = (float)(rng.NextDouble() * 2.0 * halfX - halfX);
+                float y = (float)(rng.NextDouble() * 2.0 * halfY - halfY);
+                // 落点周围留空
+                if (Mathf.Abs(x) < entryClear && y < -2.4f) continue;
+                if (Mathf.Abs(y) > halfY - 0.2f) continue;
+                var p = new Vector2(CenterX + x, y);
+                bool ok = true;
+                for (int i = 0; i < placed.Count; i++)
+                    if (Vector2.Distance(placed[i], p) < minDist) { ok = false; break; }
+                if (!ok) continue;
+                pos = p;
+                return true;
+            }
+            return false;
+        }
+
+        static void SpawnMob(Transform parent, string key, Vector2 pos, int depth)
+        {
+            var go = new GameObject("MineMob_" + key);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MineMob>().Init(key, depth, pos);
+        }
+
+        static GameObject SpawnMineChest(Transform parent, Vector2 pos)
+        {
+            var go = new GameObject("MineChestProp");
+            go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(pos.x, pos.y, 0f);
+            go.transform.localScale = Vector3.one * 1.05f;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = PixelArt.Prop("crate");
+            sr.color = new Color(0.98f, 0.84f, 0.46f);
+            sr.sortingOrder = Mathf.RoundToInt(-pos.y * 100f) - 1;
+            return go;
         }
     }
 }

@@ -36,3 +36,11 @@ __pycache__/
 # ===== 系统文件 =====
 Thumbs.db
 .DS_Store
+
+# ===== 本地私密配置（API 密钥等，绝不提交到仓库）=====
+ai_chat.json
+ai_chat.*.json
+*.local.json
+.env
+.env.*
+/Assets/Resources/Config/ai_chat*

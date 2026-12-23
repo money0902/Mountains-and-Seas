@@ -19,7 +19,10 @@ namespace Shanhai
         Festival,   // E2 祭典：临川街心小广场，祭典当天出现
         MineEntrance, // B3 堂庭矿洞入口
         MineLadder, // 矿洞内：下一层
-        MineExit    // 矿洞内：离开矿洞
+        MineExit,   // 矿洞内：离开矿洞
+        MineElevator, // 矿洞内：矿洞电梯（直达已解锁的电梯层）
+        MineChest,  // 矿洞内：宝箱（arg = 层数，每日 1 次）
+        Anchor      // 驿站锚点引路人：arg = 当前地图 mapId，打开锚点传送面板
     }
 
     /// <summary>
@@ -96,6 +99,15 @@ namespace Shanhai
                 }
                 if (kind == InteractKind.Festival && FestivalService.Today == null) return false;
                 if (kind == InteractKind.MineLadder && MineManager.CurrentDepth >= MineManager.MaxDepth) return false;
+                if (kind == InteractKind.MineElevator && MineManager.CurrentDepth <= 1 && MineManager.HighestElevator() <= 0) return false;
+                if (kind == InteractKind.MineChest)
+                {
+                    int d;
+                    if (!int.TryParse(arg, out d)) return false;
+                    var s = GameStateManager.Instance;
+                    int day = s != null ? s.day : 1;
+                    if (InventoryManager.HasFlag(MineManager.ChestFlag(d, day))) return false;
+                }
                 return true;
             }
         }
@@ -191,6 +203,9 @@ namespace Shanhai
                 case InteractKind.Festival:
                     map.OpenFestival();
                     break;
+                case InteractKind.Anchor:
+                    map.OpenAnchor(arg);
+                    break;
                 case InteractKind.MineEntrance:
                     map.EnterMine(1);
                     break;
@@ -199,6 +214,15 @@ namespace Shanhai
                     break;
                 case InteractKind.MineExit:
                     map.ExitMine();
+                    break;
+                case InteractKind.MineElevator:
+                    map.MineUseElevator();
+                    break;
+                case InteractKind.MineChest:
+                    {
+                        int d;
+                        if (int.TryParse(arg, out d)) map.MineOpenChest(d);
+                    }
                     break;
                 case InteractKind.BookDesk:
                     if (!string.IsNullOrEmpty(grantFlag) && !InventoryManager.HasFlag(grantFlag))

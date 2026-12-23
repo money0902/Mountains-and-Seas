@@ -34,6 +34,21 @@ namespace Shanhai
                 inputIds = new[] { "MIN_COPPER_BAR", "MAT_SONGZHI" }, inputCounts = new[] { 2, 1 }, note = "赤铜镜心嵌松脂，佩于身侧。使用后下一场战斗开局获得 12 点护盾。" },
             new RecipeDef { id = "chest2", outId = "CRAFT_CHEST2", outCount = 1, requiresFlag = "recipe_chest2",
                 inputIds = new[] { "MAT_HARDWOOD", "MAT_QINGTAN", "MAT_SONGZHI" }, inputCounts = new[] { 4, 4, 2 }, note = "雕花木箱：每只有独立的 24 格储物；选中后按空格或右键打开。" },
+            // ---------------- v0.5 农事：肥料 / 洒水器 / 稻草人 ----------------
+            new RecipeDef { id = "fert_basic", outId = "FERT_BASIC", outCount = 2,
+                inputIds = new[] { "FRG_DANDELION", "MAT_FIBER" }, inputCounts = new[] { 2, 2 }, note = "基础肥：施在田块上，收获时品质升一星的概率 +10%。" },
+            new RecipeDef { id = "fert_good", outId = "FERT_GOOD", outCount = 1,
+                inputIds = new[] { "FRG_YAOCAO", "FRG_PINCAO", "MAT_FIBER" }, inputCounts = new[] { 1, 1, 3 }, note = "优质肥：施在田块上，收获时品质升一星的概率 +25%。" },
+            new RecipeDef { id = "fert_fast", outId = "FERT_FAST", outCount = 1,
+                inputIds = new[] { "FRG_MIGU", "MAT_FIBER" }, inputCounts = new[] { 1, 3 }, note = "速生肥：作物下次浇水生长时额外长 1 天。" },
+            new RecipeDef { id = "scarecrow", outId = "SCARECROW", outCount = 1,
+                inputIds = new[] { "MAT_WOOD", "MAT_FIBER" }, inputCounts = new[] { 8, 6 }, note = "稻草人：放在农田里，8 格内作物品质提升概率 +10%。" },
+            new RecipeDef { id = "sprinkler1", outId = "SPRINKLER_1", outCount = 1,
+                inputIds = new[] { "MIN_COPPER_BAR", "MAT_QINGTAN" }, inputCounts = new[] { 2, 2 }, note = "初级洒水器：每天清晨自动浇灌十字四格。" },
+            new RecipeDef { id = "sprinkler2", outId = "SPRINKLER_2", outCount = 1,
+                inputIds = new[] { "MIN_IRON_BAR", "MAT_MIGU_WOOD" }, inputCounts = new[] { 2, 2 }, note = "优质洒水器：每天清晨自动浇灌 3×3 九格。" },
+            new RecipeDef { id = "sprinkler3", outId = "SPRINKLER_3", outCount = 1,
+                inputIds = new[] { "MIN_JADE_BAR", "MIN_IRON_BAR", "MAT_QINGTAN" }, inputCounts = new[] { 1, 3, 4 }, note = "灵泉洒水器：每天清晨自动浇灌 5×5 二十五格。" },
         };
 
         public static string OutName(RecipeDef r)
