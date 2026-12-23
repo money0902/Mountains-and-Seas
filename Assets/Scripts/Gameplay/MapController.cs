@@ -259,6 +259,8 @@ namespace Shanhai
             MineManager.Clear();
             inMine = false;
             SetupRuntimeInteractables();
+            HouseInteriorService.Setup(this);
+            VillageLifeService.Setup(this);
             ScheduleService.Apply(this);
             AudioService.RefreshBgm();
 
@@ -347,6 +349,7 @@ namespace Shanhai
             if (transitioning || resting) return;
             if (eventPlaying) return;
             ResourceNode.Tick(Time.deltaTime);
+            VillageLifeService.Tick(this);
 
             if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -439,6 +442,7 @@ namespace Shanhai
 
             // A1 时钟：游戏时间随现实时间流逝；跨时段刷新村民行程与 BGM，次日 2:00 强制晕倒
             TimeService.Advance(Time.deltaTime);
+            ScheduleService.Tick(this);
             if (TimeService.ConsumePhaseChanged())
             {
                 ScheduleService.Apply(this);
@@ -1412,6 +1416,13 @@ namespace Shanhai
         public void OpenShop(string shopId)
         {
             if (transitioning || resting) return;
+            if (!ScheduleService.IsShopOpenToday(shopId))
+            {
+                string why = ScheduleService.ShopClosedText(shopId);
+                ShowNotice("今日休市", string.IsNullOrEmpty(why) ? "店主今天歇业了，明天再来吧。" : why);
+                AudioService.PlaySfx("sfx_door");
+                return;
+            }
             var def = ShopCatalog.Get(shopId);
             if (def == null || shopUI == null) return;
             shopUI.Open(def);
@@ -1421,6 +1432,13 @@ namespace Shanhai
         public void EnterRoom(RoomDef room)
         {
             if (room == null || transitioning || resting) return;
+            if (room.isShop && !string.IsNullOrEmpty(room.shopId) && !ScheduleService.IsShopOpenToday(room.shopId))
+            {
+                string why = ScheduleService.ShopClosedText(room.shopId);
+                ShowNotice("今日休市", string.IsNullOrEmpty(why) ? "店主今天歇业了，明天再来吧。" : why);
+                AudioService.PlaySfx("sfx_door");
+                return;
+            }
             StartCoroutine(EnterRoomRoutine(room));
         }
 
@@ -1590,6 +1608,15 @@ namespace Shanhai
                 yield return fader.FadeOut(0.8f);
             }
             else yield return new WaitForSeconds(0.8f);
+            // 在别人家屋里晕倒：先回到屋外门口，别把人留在偏移房间里
+            var room = currentRoom;
+            if (room != null && !string.IsNullOrEmpty(room.outdoorSpawnId) && player != null)
+            {
+                currentRoom = null;
+                var sp0 = FindSpawnPoint(room.outdoorSpawnId);
+                Vector2 back = sp0 != null ? (Vector2)sp0.transform.position : (Vector2)player.transform.position;
+                RestoreMainArea(back);
+            }
             int lost = Mathf.Clamp(PlayerStats.Coins / 20, 10, 100);
             if (lost > PlayerStats.Coins) lost = PlayerStats.Coins;
             if (lost > 0) PlayerStats.SpendCoins(lost);

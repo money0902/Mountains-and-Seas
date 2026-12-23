@@ -339,6 +339,21 @@ namespace Shanhai
             return n;
         }
 
+        /// <summary>该村民是否存在“好感 / 前置已满足、尚未看过”的心事件（休市日店主因此留铺等候，保证不卡关）。</summary>
+        public static bool HasPendingUnseen(int npc)
+        {
+            for (int i = 0; i < table.Length; i++)
+            {
+                var d = table[i];
+                if (d.npcIndex != npc) continue;
+                if (IsSeen(d.npcIndex, d.stage)) continue;
+                if (VillagerService.Affinity(d.npcIndex) < d.stage * VillagerService.PerHeart) continue;
+                if (d.stage > 2 && !IsSeen(d.npcIndex, d.stage - 2)) continue;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>找出一条待触发的事件（优先级：stage 升序 → npcIndex 升序）。祭典日不触发。</summary>
         public static bool TryGetPending(MapController map, Vector2 playerPos, out HeartEventDef def)
         {

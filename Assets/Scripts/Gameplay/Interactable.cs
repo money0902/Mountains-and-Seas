@@ -22,7 +22,9 @@ namespace Shanhai
         MineExit,   // 矿洞内：离开矿洞
         MineElevator, // 矿洞内：矿洞电梯（直达已解锁的电梯层）
         MineChest,  // 矿洞内：宝箱（arg = 层数，每日 1 次）
-        Anchor      // 驿站锚点引路人：arg = 当前地图 mapId，打开锚点传送面板
+        Anchor,     // 驿站锚点引路人：arg = 当前地图 mapId，打开锚点传送面板
+        DoorErrand, // 归庐门口小竹篮：查看今日门口小托付
+        ErrandDrop  // 村民住宅门口的托付竹篮：arg = 住宅 houseId
     }
 
     /// <summary>
@@ -115,6 +117,9 @@ namespace Shanhai
         // C2 村民行程：记录烘焙站位（运行时使用，不存盘）
         [HideInInspector] public bool schedHasBase;
         [HideInInspector] public Vector3 schedBasePos;
+        [HideInInspector] public string schedBasePrompt;
+        [HideInInspector] public string schedBaseTitle;
+        [HideInInspector] public string schedBaseText;
 
         /// <summary>在玩家附近找一个最合适的交互点（距离近、且在面向一侧的优先）。</summary>
         public static Interactable FindNearest(Vector2 pos, Vector2 facing)
@@ -205,6 +210,12 @@ namespace Shanhai
                     break;
                 case InteractKind.Anchor:
                     map.OpenAnchor(arg);
+                    break;
+                case InteractKind.DoorErrand:
+                    VillageLifeService.ShowErrandBasket(map);
+                    break;
+                case InteractKind.ErrandDrop:
+                    VillageLifeService.TryDeliver(map, arg);
                     break;
                 case InteractKind.MineEntrance:
                     map.EnterMine(1);

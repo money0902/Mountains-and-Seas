@@ -38,6 +38,7 @@ namespace Shanhai
         public const int WeeklyGiftLimit = 2;
         public const int DislikedPenalty = 4;
         public const int HatedPenalty = 8;
+        public const int BirthdayBlessGain = 12;
 
         public static readonly VillagerProfile[] All =
         {
@@ -360,6 +361,23 @@ namespace Shanhai
             return true;
         }
 
+        /// <summary>生日当天在对话里送上祝福（每日一次）：好感 +BirthdayBlessGain，写旗标并保存。</summary>
+        public static bool TryBirthdayBless(int i, string text, out int gained)
+        {
+            gained = 0;
+            if (string.IsNullOrEmpty(text)) return false;
+            i = Mathf.Clamp(i, 0, Count - 1);
+            int today = Today;
+            if (!IsBirthdayOn(i, today)) return false;
+            if (!(text.Contains("生辰") || text.Contains("生日") || text.Contains("寿") || text.Contains("生快"))) return false;
+            string flag = "bd_bless_" + today + "_" + i;
+            if (InventoryManager.HasFlag(flag)) return false;
+            InventoryManager.SetFlag(flag);
+            gained = AddAffinity(i, BirthdayBlessGain);
+            State.Save();
+            return true;
+        }
+
         /// <summary>AI 不可用时的本地好感兜底：按关键词粗判喜欢（+1）/ 不喜欢（-1）/ 普通（0）。</summary>
         public static int LocalMood(int i, string text)
         {
@@ -406,6 +424,8 @@ namespace Shanhai
                 return "回来啦？今天的花我都给你留着呢。路上累了就早点回家。";
             }
             int a = Affinity(i);
+            if (IsBirthdayToday(i) && (t.Contains("生辰") || t.Contains("生日") || t.Contains("寿") || t.Contains("生快")))
+                return "（" + p.name + "眉眼弯弯）难得你还记着……这份心意我收下啦。";
             string[] arr = a < 60 ? p.low : (a < 150 ? p.mid : p.high);
             string line = Pick(arr, t);
             if (t.Contains("名字") || t.Contains("你是谁")) return "我叫" + p.name + "，" + p.identity + "。" + line;

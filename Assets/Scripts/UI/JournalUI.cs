@@ -114,12 +114,13 @@ namespace Shanhai
 
         // ---------- 制作页
         class RecipeRow { public Image bg; public Image icon; public Text name; public Text note; }
-        readonly RecipeRow[] recipeRows = new RecipeRow[CraftingService.Recipes.Length];
-        readonly int[] recipeRowIndex = new int[CraftingService.Recipes.Length];
-        int selectedRecipe = 0;
+        const int CraftPageSize = 6;
+        readonly RecipeRow[] recipeRows = new RecipeRow[CraftPageSize];
+        readonly int[] recipeRowIndex = new int[CraftPageSize];
+        int selectedRecipe = 0, craftPage = 0;
         Image craftIcon;
-        Text craftName, craftNote, craftMats, craftStatus, craftHint;
-        Button craftBtn;
+        Text craftName, craftNote, craftMats, craftStatus, craftHint, craftPageText;
+        Button craftBtn, craftPrevBtn, craftNextBtn;
 
         // ---------- 章节页
         // （静态内容 + 回看按钮）
@@ -524,11 +525,15 @@ namespace Shanhai
             string[] fnames = { "全 部", "材料矿物", "食材作物", "古物奇珍", "工具其他" };
             filterButtons = new Button[fnames.Length];
             filterLabels = new Text[fnames.Length];
+            float[] fwidths = { 104f, 132f, 132f, 132f, 132f };
+            float fx = -620f;
             for (int i = 0; i < fnames.Length; i++)
             {
                 int idx = i;
-                var b = UIFactory.Button(page.transform, "Filter" + i, fnames[i], new Vector2(i == 0 ? 110f : 136f, 42f), new Vector2(0.5f, 0.5f),
-                    new Vector2(-517f + (i == 0 ? 0f : 132f + (i - 1) * 144f), 294f), font, 21, Palette.Ink, () => { bookFilter = idx; bookPage = 0; bookSelected = -1; RefreshBook(); }, false);
+                float fw = fwidths[i];
+                var b = UIFactory.Button(page.transform, "Filter" + i, fnames[i], new Vector2(fw, 42f), new Vector2(0.5f, 0.5f),
+                    new Vector2(fx + fw * 0.5f, 294f), font, 21, Palette.Ink, () => { bookFilter = idx; bookPage = 0; bookSelected = -1; RefreshBook(); }, false);
+                fx += fw + 8f;
                 filterButtons[i] = b;
                 filterLabels[i] = b.GetComponentInChildren<Text>(true);
             }
@@ -548,11 +553,11 @@ namespace Shanhai
                 var h = c.rt.gameObject.AddComponent<SlotClickHandler>();
                 h.index = i;
                 h.onClick = (k, btn) => { int gi = bookPage * BookPageSize + idx; if (gi < bookList.Count) { bookSelected = gi; RefreshBook(); } };
-                c.icon = UIFactory.Image(c.rt, "Icon", null, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 8f), new Vector2(42f, 42f));
+                c.icon = UIFactory.Image(c.rt, "Icon", null, Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 11f), new Vector2(38f, 38f));
                 c.icon.preserveAspect = true;
                 c.icon.raycastTarget = false;
-                c.mark = UIFactory.CenterText(c.rt, "Mark", "?", 28, Palette.WithAlpha(Palette.InkLight, 0.65f), TextAnchor.MiddleCenter, new Vector2(0f, 10f), new Vector2(40f, 40f), font, false, FontStyle.Bold);
-                c.label = UIFactory.CenterText(c.rt, "Label", "", 14, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, -23f), new Vector2(72f, 18f), font);
+                c.mark = UIFactory.CenterText(c.rt, "Mark", "?", 26, Palette.WithAlpha(Palette.InkLight, 0.65f), TextAnchor.MiddleCenter, new Vector2(0f, 11f), new Vector2(40f, 40f), font, false, FontStyle.Bold);
+                c.label = UIFactory.CenterText(c.rt, "Label", "", 13, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, -19f), new Vector2(80f, 22f), font);
                 c.label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 bookCells[i] = c;
             }
@@ -923,11 +928,11 @@ namespace Shanhai
             }
             vAff = UIFactory.CenterText(detail.transform, "Aff", "", 20, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, 40f), new Vector2(490f, 26f), font);
             vStatus = UIFactory.CenterText(detail.transform, "Status", "", 19, Palette.GoldLight, TextAnchor.MiddleCenter, new Vector2(0f, 12f), new Vector2(500f, 24f), font);
-            vPersona = UIFactory.CenterText(detail.transform, "Persona", "", 19, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -52f), new Vector2(490f, 100f), font, false, FontStyle.Normal, 1.2f);
-            vWhere = UIFactory.CenterText(detail.transform, "Where", "", 19, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -118f), new Vector2(490f, 24f), font);
-            vBirth = UIFactory.CenterText(detail.transform, "Birth", "", 19, Palette.WithAlpha(Palette.ParchmentLight, 0.88f), TextAnchor.MiddleCenter, new Vector2(0f, -144f), new Vector2(500f, 24f), font);
-            vHeartEvent = UIFactory.CenterText(detail.transform, "HeartEvent", "", 18, new Color(0.86f, 0.90f, 0.72f, 1f), TextAnchor.MiddleCenter, new Vector2(0f, -212f), new Vector2(498f, 106f), font, false, FontStyle.Normal, 1.2f);
-            vGift = UIFactory.CenterText(detail.transform, "GiftInfo", "", 17, new Color(0.92f, 0.78f, 0.46f, 1f), TextAnchor.MiddleCenter, new Vector2(0f, -290f), new Vector2(498f, 60f), font, false, FontStyle.Normal, 1.15f);
+            vPersona = UIFactory.CenterText(detail.transform, "Persona", "", 16, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -45f), new Vector2(514f, 74f), font, false, FontStyle.Normal, 1.12f);
+            vWhere = UIFactory.CenterText(detail.transform, "Where", "", 15, Palette.ParchmentLight, TextAnchor.MiddleCenter, new Vector2(0f, -122f), new Vector2(520f, 84f), font, false, FontStyle.Normal, 1.18f);
+            vBirth = UIFactory.CenterText(detail.transform, "Birth", "", 17, Palette.WithAlpha(Palette.ParchmentLight, 0.88f), TextAnchor.MiddleCenter, new Vector2(0f, -172f), new Vector2(500f, 22f), font);
+            vHeartEvent = UIFactory.CenterText(detail.transform, "HeartEvent", "", 16, new Color(0.86f, 0.90f, 0.72f, 1f), TextAnchor.MiddleCenter, new Vector2(0f, -224f), new Vector2(514f, 96f), font, false, FontStyle.Normal, 1.15f);
+            vGift = UIFactory.CenterText(detail.transform, "GiftInfo", "", 15, new Color(0.92f, 0.78f, 0.46f, 1f), TextAnchor.MiddleCenter, new Vector2(0f, -293f), new Vector2(514f, 46f), font, false, FontStyle.Normal, 1.12f);
             UIFactory.CenterText(page.transform, "Hint", "靠近村民按 F 交谈；手持礼物按鼠标右键赠送（每人每日 1 次、每 7 日 2 份；投其所好翻倍，厌恶 -4；生辰 ×3）· 行程随时段变化", 19, Palette.InkSoft, TextAnchor.MiddleCenter,
                 new Vector2(0f, -386f), new Vector2(1300f, 30f), font);
         }
@@ -954,7 +959,9 @@ namespace Shanhai
             vStatus.text = (talked ? "今日已聊过 · 明日再来" : "今日尚未聊 · 首次聊天 +6") + "　·　" + (canGift ? "今日可送礼" : "今日已送过礼");
             vStatus.color = (talked && !canGift) ? Palette.WithAlpha(Palette.ParchmentLight, 0.75f) : Palette.GoldLight;
             vPersona.text = p.persona;
-            vWhere.text = "此刻：" + ScheduleService.WhereText(selectedVillager);
+            vWhere.text = "此刻：" + ScheduleService.WhereText(selectedVillager)
+                + "\n" + HouseService.HouseLine(selectedVillager)
+                + "\n" + HouseService.RelationsLine(selectedVillager);
             bool bday = VillagerService.IsBirthdayToday(selectedVillager);
             vBirth.text = "生辰：" + VillagerService.BirthdayText(selectedVillager) + (bday ? "　·　今日（送礼好感 ×3）" : "");
             vBirth.color = bday ? new Color(0.98f, 0.78f, 0.40f, 1f) : Palette.WithAlpha(Palette.ParchmentLight, 0.88f);
@@ -1005,28 +1012,29 @@ namespace Shanhai
         void BuildCraftPage()
         {
             var page = MakePage(TabCraft);
-            var recipes = CraftingService.Recipes;
-            for (int i = 0; i < recipes.Length; i++)
+            craftHint = UIFactory.CenterText(page.transform, "CraftHint", "", 19, Palette.InkSoft, TextAnchor.MiddleCenter,
+                new Vector2(-360f, 298f), new Vector2(600f, 28f), font);
+            for (int i = 0; i < CraftPageSize; i++)
             {
-                var r = recipes[i];
                 var row = UIFactory.CenterImage(page.transform, "Recipe" + i, UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
-                    new Vector2(-360f, 188f - i * 86f), new Vector2(540f, 78f), raycast: true);
+                    new Vector2(-360f, 190f - i * 90f), new Vector2(540f, 84f), raycast: true);
                 row.type = Image.Type.Sliced;
                 var btn = row.gameObject.AddComponent<Button>();
                 btn.targetGraphic = row;
                 int slot = i;
                 btn.onClick.AddListener(() => { selectedRecipe = recipeRowIndex[slot]; RefreshCraft(); });
-                var ic = UIFactory.CenterImage(row.transform, "Icon", PixelArt.Item(r.outId), Color.white, new Vector2(-216f, 0f), new Vector2(54f, 54f));
+                var ic = UIFactory.CenterImage(row.transform, "Icon", null, Color.white, new Vector2(-216f, 0f), new Vector2(54f, 54f));
                 ic.preserveAspect = true;
                 ic.raycastTarget = false;
-                var nm = UIFactory.Text(row.transform, "Name", CraftingService.OutName(r), 25, Palette.GoldLight, TextAnchor.MiddleLeft,
-                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(116f, 15f), new Vector2(400f, 32f), font, false, FontStyle.Bold);
-                var nt = UIFactory.Text(row.transform, "Note", r.note, 16, Palette.WithAlpha(Palette.ParchmentLight, 0.78f), TextAnchor.UpperLeft,
-                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(116f, -15f), new Vector2(412f, 36f), font, false, FontStyle.Normal, 1.1f);
+                var nm = UIFactory.Text(row.transform, "Name", "", 24, Palette.GoldLight, TextAnchor.MiddleLeft,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(116f, 17f), new Vector2(400f, 30f), font, false, FontStyle.Bold);
+                var nt = UIFactory.Text(row.transform, "Note", "", 15, Palette.WithAlpha(Palette.ParchmentLight, 0.78f), TextAnchor.UpperLeft,
+                    new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(116f, -15f), new Vector2(412f, 44f), font, false, FontStyle.Normal, 1.1f);
                 recipeRows[i] = new RecipeRow { bg = row, icon = ic, name = nm, note = nt };
             }
-            craftHint = UIFactory.CenterText(page.transform, "CraftHint", "", 19, Palette.InkSoft, TextAnchor.MiddleCenter,
-                new Vector2(-360f, -392f), new Vector2(640f, 28f), font);
+            craftPrevBtn = UIFactory.Button(page.transform, "CraftPrev", "‹ 上一页", new Vector2(130f, 38f), new Vector2(0.5f, 0.5f), new Vector2(-550f, -366f), font, 20, Palette.Ink, () => TurnCraftPage(-1), false);
+            craftNextBtn = UIFactory.Button(page.transform, "CraftNext", "下一页 ›", new Vector2(130f, 38f), new Vector2(0.5f, 0.5f), new Vector2(-170f, -366f), font, 20, Palette.Ink, () => TurnCraftPage(1), false);
+            craftPageText = UIFactory.CenterText(page.transform, "CraftPageText", "", 20, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(-360f, -366f), new Vector2(160f, 30f), font);
 
             var detail = UIFactory.CenterImage(page.transform, "CraftDetail", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
                 new Vector2(290f, -22f), new Vector2(600f, 606f));
@@ -1064,30 +1072,62 @@ namespace Shanhai
             RefreshCraft();
         }
 
+        void TurnCraftPage(int delta)
+        {
+            var recipes = CraftingService.Recipes;
+            var vis = new List<int>();
+            for (int i = 0; i < recipes.Length; i++) if (CraftingService.IsUnlocked(recipes[i])) vis.Add(i);
+            if (vis.Count == 0) return;
+            int pageCount = Mathf.Max(1, Mathf.CeilToInt(vis.Count / (float)CraftPageSize));
+            int np = Mathf.Clamp(craftPage + delta, 0, pageCount - 1);
+            if (np == craftPage) return;
+            craftPage = np;
+            selectedRecipe = vis[Mathf.Min(craftPage * CraftPageSize, vis.Count - 1)];
+            RefreshCraft();
+        }
+
         void RefreshCraft()
         {
             if (recipeRows[0] == null) return;
             var recipes = CraftingService.Recipes;
             selectedRecipe = Mathf.Clamp(selectedRecipe, 0, recipes.Length - 1);
-            // 只列出已学会的配方
+            // 只列出已学会的配方，每页 CraftPageSize 条
             var vis = new List<int>();
             for (int i = 0; i < recipes.Length; i++) if (CraftingService.IsUnlocked(recipes[i])) vis.Add(i);
-            if (vis.Count == 0) return;
-            if (!vis.Contains(selectedRecipe)) selectedRecipe = vis[0];
-            for (int i = 0; i < recipes.Length; i++)
+            if (vis.Count == 0)
             {
-                bool show = i < vis.Count;
+                for (int i = 0; i < recipeRows.Length; i++) recipeRows[i].bg.gameObject.SetActive(false);
+                if (craftHint != null) craftHint.text = "尚未学会任何制作配方";
+                craftPageText.text = "";
+                craftPrevBtn.interactable = false;
+                craftNextBtn.interactable = false;
+                return;
+            }
+            if (!vis.Contains(selectedRecipe)) selectedRecipe = vis[0];
+            int pageCount = Mathf.Max(1, Mathf.CeilToInt(vis.Count / (float)CraftPageSize));
+            craftPage = Mathf.Clamp(vis.IndexOf(selectedRecipe) / CraftPageSize, 0, pageCount - 1);
+            for (int i = 0; i < recipeRows.Length; i++)
+            {
+                int pos = craftPage * CraftPageSize + i;
+                bool show = pos < vis.Count;
                 if (recipeRows[i].bg.gameObject.activeSelf != show) recipeRows[i].bg.gameObject.SetActive(show);
                 if (!show) continue;
-                int rIdx = vis[i];
+                int rIdx = vis[pos];
+                var rr = recipes[rIdx];
                 recipeRowIndex[i] = rIdx;
                 bool sel = rIdx == selectedRecipe;
                 recipeRows[i].bg.sprite = UIFactory.Sliced(sel ? "UI/btn_primary" : "UI/panel_dark", new Vector4(10, 10, 10, 10));
+                recipeRows[i].icon.sprite = PixelArt.Item(rr.outId);
+                recipeRows[i].name.text = CraftingService.OutName(rr);
+                recipeRows[i].note.text = rr.note;
                 recipeRows[i].name.color = sel ? Palette.White : Palette.GoldLight;
                 recipeRows[i].note.color = sel ? Palette.WithAlpha(Palette.White, 0.85f) : Palette.WithAlpha(Palette.ParchmentLight, 0.78f);
             }
             if (craftHint != null)
                 craftHint.text = "已学会制作 " + vis.Count + " / " + recipes.Length + " · 其余配方在村民 8 心事件中习得";
+            craftPageText.text = (craftPage + 1) + " / " + pageCount;
+            craftPrevBtn.interactable = craftPage > 0;
+            craftNextBtn.interactable = craftPage < pageCount - 1;
             var r = recipes[selectedRecipe];
             craftIcon.sprite = PixelArt.Item(r.outId);
             craftName.text = CraftingService.OutName(r) + (r.outCount > 1 ? " ×" + r.outCount : "");
@@ -1162,7 +1202,7 @@ namespace Shanhai
             int todayDos = SeasonWeatherService.DayOfSeason;
             int seasonStartCum = SeasonWeatherService.Day - todayDos + 1;
             calTitle.text = "第 " + year + " 年 · " + SeasonWeatherService.SeasonName + " 季 日 历";
-            calSub.text = "今日 " + SeasonWeatherService.DateWeatherText + "　·　" + TimeService.ClockText + " " + TimeService.PhaseName;
+            calSub.text = "今日 " + SeasonWeatherService.DateWeatherText + " · " + CalendarUtil.TodayWeekdayName + "　·　" + TimeService.ClockText + " " + TimeService.PhaseName;
 
             for (int i = 0; i < 28; i++)
             {
@@ -1188,7 +1228,17 @@ namespace Shanhai
             }
 
             var sb = new StringBuilder();
-            sb.Append("<color=#F2D48E>【本季生辰】</color>\n");
+            sb.Append("<color=#F2D48E>【今日店铺】</color>\n");
+            string restShops = ScheduleService.RestShopsTodayText();
+            if (string.IsNullOrEmpty(restShops))
+                sb.Append("今日临川市各铺照常开张。\n");
+            else
+                sb.Append("今日休市：<color=#F2C46A>").Append(restShops).Append("</color>\n（店主各自休假串门；雨雪天照常开铺）\n");
+            sb.Append("\n<color=#F2D48E>【门口小托付】</color>\n");
+            sb.Append(VillageLifeService.ErrandSummaryLine());
+            sb.Append(VillageLifeService.ErrandDoneToday ? "　<color=#A8C68A>（已办妥）</color>\n" : "\n");
+            sb.Append("\n<color=#F2D48E>【街头传闻】</color>\n").Append(VillageLifeService.TodayRumorText()).Append("\n");
+            sb.Append("\n<color=#F2D48E>【本季生辰】</color>\n");
             bool anyB = false;
             for (int d = 1; d <= 28; d++)
             {
@@ -1399,7 +1449,7 @@ namespace Shanhai
 
             // 左栏：序章 + 南山卷九章（每章可回看「上 / 下」）
             var card = UIFactory.CenterImage(page.transform, "ChapterCard", UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
-                new Vector2(-360f, 236f), new Vector2(620f, 132f));
+                new Vector2(-360f, 232f), new Vector2(620f, 146f));
             card.type = Image.Type.Sliced;
             card.raycastTarget = false;
             var badge = UIFactory.CenterImage(card.transform, "NoBg", UIFactory.Sliced("UI/slot", new Vector4(6, 6, 6, 6)), Color.white, new Vector2(-230f, 0f), new Vector2(110f, 74f));
@@ -1407,10 +1457,10 @@ namespace Shanhai
             badge.raycastTarget = false;
             UIFactory.CenterText(badge.transform, "No", "序 章", 22, Palette.Ink, TextAnchor.MiddleCenter, new Vector2(0f, 10f), new Vector2(100f, 30f), font, false, FontStyle.Bold);
             UIFactory.CenterText(badge.transform, "NoSub", "PROLOGUE", 12, Palette.InkSoft, TextAnchor.MiddleCenter, new Vector2(0f, -14f), new Vector2(100f, 18f), font);
-            UIFactory.CenterText(card.transform, "Name", "坠入山海", 28, Palette.GoldLight, TextAnchor.MiddleLeft, new Vector2(-64f, 34f), new Vector2(240f, 38f), font, false, FontStyle.Bold);
-            UIFactory.CenterText(card.transform, "Desc", "雨夜旧书铺，翻开无字古册，坠入《山海经录》的招摇村。\n书灵云笺引你成为录师，把散落的名字一一录回。", 17, Palette.ParchmentLight, TextAnchor.UpperLeft,
-                new Vector2(20f, -18f), new Vector2(380f, 50f), font, false, FontStyle.Normal, 1.2f);
-            UIFactory.Button(card.transform, "ReplayButton", "回 看", new Vector2(110f, 46f), new Vector2(0.5f, 0.5f), new Vector2(232f, 0f), font, 22, Palette.White, () =>
+            UIFactory.CenterText(card.transform, "Name", "坠入山海", 27, Palette.GoldLight, TextAnchor.MiddleLeft, new Vector2(-56f, 46f), new Vector2(236f, 36f), font, false, FontStyle.Bold);
+            UIFactory.CenterText(card.transform, "Desc", "雨夜旧书铺，翻开无字古册，\n坠入《山海经录》的招摇村。\n书灵云笺引你成为录师，\n把散落的名字一一录回。", 15, Palette.ParchmentLight, TextAnchor.UpperLeft,
+                new Vector2(0f, -20f), new Vector2(330f, 88f), font, false, FontStyle.Normal, 1.1f);
+            UIFactory.Button(card.transform, "ReplayButton", "回 看", new Vector2(110f, 46f), new Vector2(0.5f, 0.5f), new Vector2(234f, 0f), font, 22, Palette.White, () =>
             {
                 if (map != null) map.ReplayPrologue();
             }, true, true);
@@ -1421,16 +1471,16 @@ namespace Shanhai
                 int col = i % 3, row = i / 3;
                 var ch = new ChapterCard();
                 var bg = UIFactory.CenterImage(page.transform, "ChCard" + i, UIFactory.Sliced("UI/panel_dark", new Vector4(10, 10, 10, 10)), Color.white,
-                    new Vector2(-590f + col * 214f, 70f - row * 92f), new Vector2(204f, 84f));
+                    new Vector2(-566f + col * 212f, 70f - row * 92f), new Vector2(204f, 84f));
                 bg.type = Image.Type.Sliced;
                 bg.raycastTarget = false;
                 ch.bg = bg;
                 ch.head = UIFactory.CenterText(bg.transform, "Head", "", 16, Palette.GoldLight, TextAnchor.MiddleLeft,
-                    new Vector2(-62f, 26f), new Vector2(84f, 22f), font, false, FontStyle.Bold);
+                    new Vector2(-40f, 26f), new Vector2(110f, 22f), font, false, FontStyle.Bold);
                 ch.status = UIFactory.CenterText(bg.transform, "Status", "", 15, Palette.GoldLight, TextAnchor.MiddleRight,
-                    new Vector2(-4f, 26f), new Vector2(120f, 22f), font, false, FontStyle.Bold);
+                    new Vector2(24f, 26f), new Vector2(130f, 22f), font, false, FontStyle.Bold);
                 ch.name = UIFactory.CenterText(bg.transform, "Name", "", 16, Palette.ParchmentLight, TextAnchor.MiddleLeft,
-                    new Vector2(-18f, 2f), new Vector2(172f, 24f), font, false, FontStyle.Bold);
+                    new Vector2(2f, 2f), new Vector2(184f, 24f), font, false, FontStyle.Bold);
                 ch.introBtn = UIFactory.Button(bg.transform, "Intro", "上", new Vector2(44f, 26f), new Vector2(0.5f, 0.5f), new Vector2(-38f, -24f),
                     font, 15, Palette.White, () => ReplayChapter(idx + 1, false), true, false);
                 ch.outroBtn = UIFactory.Button(bg.transform, "Outro", "下", new Vector2(44f, 26f), new Vector2(0.5f, 0.5f), new Vector2(12f, -24f),
@@ -1548,7 +1598,7 @@ namespace Shanhai
                 row.btn.interactable = can;
                 row.label.text = can
                     ? nm + "　已看 " + seen + " / " + HeartEventService.StagesPerNpc + "　·　点击回看最近一段"
-                    : nm + "　尚未看过心事件（好感达到 2 / 4 / 6 / 8 颗心触发）";
+                    : nm + "　尚未看过心事件（好感 2 / 4 / 6 / 8 心触发）";
                 row.label.color = can ? Palette.ParchmentLight : Palette.WithAlpha(Palette.ParchmentLight, 0.42f);
             }
         }

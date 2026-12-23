@@ -71,7 +71,7 @@ namespace Shanhai
             {
                 string cat = QuestLogService.Categories[i];
                 var b = UIFactory.Button(panel, "Tab_" + cat, QuestLogService.CategoryNames[i], new Vector2(136f, 44f),
-                    new Vector2(0f, 1f), new Vector2(48f + i * 146f, -100f), font, 24, Palette.Ink, () => SetCategory(cat), false);
+                    new Vector2(0f, 1f), new Vector2(116f + i * 146f, -100f), font, 24, Palette.Ink, () => SetCategory(cat), false);
                 tabBtns.Add(b);
             }
 

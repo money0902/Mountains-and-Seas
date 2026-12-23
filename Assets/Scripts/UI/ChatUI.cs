@@ -239,6 +239,28 @@ namespace Shanhai
                     while (h.Count > MaxHistoryPerNpc) h.RemoveAt(0);
                 }
             }
+            // v0.8：每日一次邻里传闻 / 节日次日余韵 / 生日开场白
+            {
+                var h = History;
+                if (VillagerService.IsBirthdayToday(npcIndex))
+                {
+                    string bdFlag = "bd_greet_" + VillagerService.Today + "_" + npcIndex;
+                    if (!InventoryManager.HasFlag(bdFlag))
+                    {
+                        InventoryManager.SetFlag(bdFlag);
+                        string bdName = VillagerService.Get(npcIndex).name;
+                        h.Add(new ChatMsg { role = "assistant", content = "（今天是我生辰呢……难得你还来看我。" + bdName + "笑着招呼你坐下。）" });
+                        if (map != null) map.RequestSave();
+                    }
+                }
+                string intro = VillageLifeService.ChatIntro(npcIndex);
+                if (!string.IsNullOrEmpty(intro))
+                {
+                    h.Add(new ChatMsg { role = "assistant", content = intro });
+                    if (map != null) map.RequestSave();
+                }
+                while (h.Count > MaxHistoryPerNpc) h.RemoveAt(0);
+            }
             RefreshLog();
             SaveHistories();
             if (map != null) map.OnPanelChanged();
@@ -278,7 +300,8 @@ namespace Shanhai
             for (int i = 0; i < quickBtns.Count; i++)
             {
                 var lbl = quickBtns[i].GetComponentInChildren<Text>();
-                if (lbl != null) lbl.text = topics[Mathf.Min(i, topics.Length - 1)];
+                if (lbl == null) continue;
+                lbl.text = (i == 0 && VillagerService.IsBirthdayToday(npcIndex)) ? "祝你生辰快乐！" : topics[Mathf.Min(i, topics.Length - 1)];
             }
             int hearts = VillagerService.Hearts(npcIndex);
             for (int i = 0; i < 10; i++)
@@ -481,6 +504,18 @@ namespace Shanhai
             {
                 h.Add(new ChatMsg { role = "assistant", content = "（好感 +" + gained + "）", mood = "like" });
                 if (map != null) map.RequestSave();
+            }
+            // 生日当天在对话里送祝福：每日一次 +BirthdayBlessGain 好感
+            if (VillagerService.TryBirthdayBless(npcIndex, text, out int blessGain))
+            {
+                string bname = VillagerService.Get(npcIndex).name;
+                h.Add(new ChatMsg { role = "assistant", content = "（" + bname + "生辰祝福 · 好感 +" + blessGain + "）", mood = "like" });
+                if (map != null)
+                {
+                    map.RequestSave();
+                    map.ShowNpcFloat(npcIndex, "+" + blessGain + " 好感（生辰祝福）", new Color(0.95f, 0.62f, 0.30f));
+                }
+                AudioService.PlaySfx("sfx_gift", 0.8f);
             }
             RefreshNpc();
             RefreshLog();
